@@ -25,13 +25,15 @@ async def lifespan(app: FastAPI):
     logger.info(f"Starting {settings.APP_NAME} in [{settings.ENVIRONMENT}] mode...")
     await db_manager.connect()
     await redis_manager.connect()
-    await kafka_manager.connect()
+    if settings.KAFKA_ENABLE:
+        await kafka_manager.connect()
     yield
     # Shutdown lifecycle
     logger.info("Shutting down services...")
     await db_manager.disconnect()
     await redis_manager.disconnect()
-    await kafka_manager.disconnect()
+    if settings.KAFKA_ENABLE:
+        await kafka_manager.disconnect()
 
 
 def create_app() -> FastAPI:
@@ -65,6 +67,17 @@ def create_app() -> FastAPI:
             "database_connected": db_manager.is_connected,
             "redis_connected": redis_manager.is_connected,
             "kafka_connected": kafka_manager.is_connected
+        }
+
+    @app.get("/", tags=["Root"])
+    @app.head("/", tags=["Root"])
+    async def root_index():
+        return {
+            "status": "ONLINE",
+            "app_name": settings.APP_NAME,
+            "api_docs": "/docs",
+            "health": "/health",
+            "version": "1.0.0"
         }
 
     # Mount built frontend assets if dist exists

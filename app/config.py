@@ -56,7 +56,7 @@ class Settings(BaseSettings):
 
     # Apache Kafka (Durable Event Bus & Message Streaming)
     KAFKA_BOOTSTRAP_SERVERS: str = "localhost:9092"
-    KAFKA_ENABLE: bool = True
+    KAFKA_ENABLE: bool = False
     KAFKA_TOPIC_AGENT_TASKS: str = "condigence.agent.tasks"
     KAFKA_TOPIC_AUDIT_LOGS: str = "condigence.audit.logs"
     KAFKA_TOPIC_APPROVALS: str = "condigence.approvals"
