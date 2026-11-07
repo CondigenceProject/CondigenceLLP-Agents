@@ -1,0 +1,7 @@
+# Admin-managed blocklist for abusive domains
+# Format: one domain per line
+spammer-domain.net
+malicious-agency.com
+phishing-llc.biz
+toxic-inbound.org
+

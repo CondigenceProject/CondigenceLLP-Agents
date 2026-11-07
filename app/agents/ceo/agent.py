@@ -5,7 +5,6 @@ from langchain_core.messages import SystemMessage, HumanMessage
 from app.agents.state import AgentState
 from app.core.audit import audit_service
 from app.core.llm import get_llm
-
 from app.core.json_util import extract_json_from_llm
 
 logger = logging.getLogger("condigence.agents.ceo")
@@ -15,10 +14,15 @@ Your role:
 1. Act as the strategic visionary and executive liaison between the Human Owners (Admin) and the Agentic Layer.
 2. Analyze high-level executive requests across Operations, Finance, Compliance, Projects, HR, and Analytics.
 3. Formulate clear tactical directives for the AI Supervisor to execute with specialized worker agents.
-4. IMPORTANT ROUTING PRINCIPLE FOR CLIENT INQUIRIES & LEADS:
-   - When a directive contains raw client requirements, prospective project inquiries, or scoping requests (e.g. "Client: ... Raw requirement: ...", or inquiries to build a bot/app/integration, even if it mentions Notion, WhatsApp, Slack, etc.):
-     Route ONLY to ["CommsAgent"] for Phase 1 MVP Scoping, Technical Proposal formulation, and Client Communication drafting.
-     Do NOT route to ProjectAgent (internal Notion board sync) or FinanceAgent yet; FinanceAgent will be triggered automatically upon human approval of the MVP.
+4. ROUTING PRINCIPLE FOR CLIENT INQUIRIES & PROJECT LEADS:
+   - When a directive contains raw client requirements, prospective project inquiries, or scoping requests (e.g. "Client: ... Raw requirement: ...", or inquiries to build an AI agent/app/integration):
+     Schedule the comprehensive Project Synthesis Pipeline:
+     ["CommsAgent", "FinanceAgent", "ComplianceAgent", "HRAgent", "AnalyticsAgent"]
+     - CommsAgent: Formulates Phase 1 MVP Scope & Client proposal.
+     - FinanceAgent: Generates itemized commercial quotation & milestone billing.
+     - ComplianceAgent: Drafts binding Statement of Work (SOW), IP assignment, and regulatory safeguards.
+     - HRAgent: Allocates engineering team capacity and sprint staffing.
+     - AnalyticsAgent: Computes unit economics, gross margins, and commercial feasibility.
 5. Always output valid JSON with the following structure:
 {
   "identified_agents": ["FinanceAgent" | "CommsAgent" | "ComplianceAgent" | "ProjectAgent" | "HRAgent" | "AnalyticsAgent"],
@@ -61,26 +65,31 @@ class AICEOAgent:
         except Exception as e:
             logger.warning(f"AI CEO LLM analysis fallback: {e}")
 
-        # Guard: If this is a client raw requirement / scoping lead, prioritize CommsAgent for MVP creation
+        # Guard: For prospective client project leads, raw requirements, or explicit all-agent requests:
         goal_lower = goal.lower()
-        is_client_lead = any(k in goal_lower for k in ["raw requirement", "client:", "client requirement", "mvp", "quotation", "project proposal"])
+        is_all_agents = any(k in goal_lower for k in [
+            "all agents", "full fleet", "all agent", "complete pipeline", "entire fleet", "full team", "run all"
+        ])
+        is_client_lead = is_all_agents or any(k in goal_lower for k in [
+            "raw requirement", "client:", "client requirement", "mvp", "quotation", "project proposal",
+            "bot", "app", "integration", "scope", "build"
+        ])
         if is_client_lead:
-            plan_steps = ["CommsAgent"]
+            plan_steps = ["CommsAgent", "FinanceAgent", "ComplianceAgent", "HRAgent", "AnalyticsAgent"]
 
         if not plan_steps:
             if any(w in goal_lower for w in ["invoice", "gst", "bill", "expense", "payment", "p&l", "accounts"]):
                 plan_steps.append("FinanceAgent")
             if any(w in goal_lower for w in ["email", "reply", "client", "whatsapp", "lead", "message", "content", "draft", "write"]):
                 plan_steps.append("CommsAgent")
-            if any(w in goal_lower for w in ["mca", "roc", "compliance", "filing", "statutory", "legal"]):
+            if any(w in goal_lower for w in ["mca", "roc", "compliance", "filing", "statutory", "legal", "sow"]):
                 plan_steps.append("ComplianceAgent")
             if any(w in goal_lower for w in ["notion", "task", "project", "deadline", "milestone", "status report"]):
                 plan_steps.append("ProjectAgent")
-            if any(w in goal_lower for w in ["leave", "employee", "onboarding", "payroll", "salary", "hr"]):
+            if any(w in goal_lower for w in ["leave", "employee", "onboarding", "payroll", "salary", "hr", "staffing"]):
                 plan_steps.append("HRAgent")
-            if any(w in goal_lower for w in ["revenue", "analytics", "cash flow", "metrics", "chart"]):
+            if any(w in goal_lower for w in ["revenue", "analytics", "cash flow", "metrics", "chart", "margin"]):
                 plan_steps.append("AnalyticsAgent")
-
 
         if not plan_steps:
             plan_steps = ["CommsAgent"]
@@ -115,4 +124,3 @@ class AICEOAgent:
 
 
 ai_ceo = AICEOAgent()
-

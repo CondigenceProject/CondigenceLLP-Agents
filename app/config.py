@@ -10,9 +10,21 @@ class Settings(BaseSettings):
     DEBUG: bool = True
     PORT: int = 8000
     HOST: str = "0.0.0.0"
-    SECRET_KEY: str = "condigence_super_secret_dev_key_2026"
+    SECRET_KEY: str = "condigence_super_secret_dev_key_2026_change_in_prod"
     ALGORITHM: str = "HS256"
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 1440
+    ACCESS_TOKEN_MINUTES: int = 15
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 15
+    REFRESH_TOKEN_DAYS: int = 14
+    BCRYPT_ROUNDS: int = 12
+
+    # Owner & Auth Bootstrap
+    OWNER_EMAIL: Optional[str] = "admin@condigence.com"
+    OWNER_PASSWORD: Optional[str] = None
+    ADMIN_ALLOWED_DOMAINS: str = "condigence.com"
+    PUBLIC_INTAKE_ENABLED: bool = False
+    EMAIL_VERIFICATION_REQUIRED: bool = True
+    APP_BASE_URL: str = "http://localhost:3000"
+    TURNSTILE_SECRET: Optional[str] = None
 
     # LLM & Observability
     LLM_PROVIDER: str = "openai"  # "openai" | "groq" | "gemini"
@@ -32,7 +44,7 @@ class Settings(BaseSettings):
     LANGSMITH_API_KEY: Optional[str] = None
     LANGSMITH_PROJECT: str = "condigence-agentic-ops"
 
-    # MongoDB
+    # MongoDB Atlas / Local
     MONGODB_URI: str = "mongodb://localhost:27017"
     MONGODB_DB_NAME: str = "condigence_ops"
 
@@ -64,8 +76,11 @@ class Settings(BaseSettings):
     NOTION_API_KEY: Optional[str] = None
     NOTION_TASK_DB_ID: Optional[str] = None
 
-    # Email & WhatsApp
+    # Email & WhatsApp & Google Workspace
     GMAIL_CREDENTIALS_JSON_PATH: Optional[str] = None
+    GOOGLE_TOKEN_JSON_PATH: Optional[str] = "config/google_token.json"
+    GOOGLE_SHEET_ID: Optional[str] = None
+    GOOGLE_REDIRECT_URI: str = "http://localhost:8000/api/v1/connectors/google/callback"
     WHATSAPP_API_TOKEN: Optional[str] = None
     WHATSAPP_PHONE_NUMBER_ID: Optional[str] = None
 

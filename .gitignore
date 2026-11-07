@@ -3,6 +3,10 @@
 *.env
 credentials.json
 token.json
+*google_credentials*.json
+*google_token*.json
+config/google_credentials.json
+config/google_token.json
 
 # Python & Virtual Env
 .venv/
@@ -15,6 +19,7 @@ __pycache__/
 .pytest_cache/
 
 # Node & Frontend
+.playwright-mcp/
 frontend/node_modules/
 frontend/dist/
 frontend/.vite/

@@ -1,0 +1,326 @@
+"""
+Google Workspace Integration Client (Gmail API & Google Sheets API)
+Handles OAuth 2.0 authentication, token refresh, reading unread client emails,
+sending approved emails, and reading responses from Google Sheets.
+"""
+import os
+import json
+import base64
+import logging
+from email.mime.text import MIMEText
+from typing import Any, Dict, List, Optional
+from datetime import datetime, timezone
+
+from google.oauth2.credentials import Credentials
+from google_auth_oauthlib.flow import Flow
+from google.auth.transport.requests import Request
+from googleapiclient.discovery import build
+from googleapiclient.errors import HttpError
+
+from app.config import settings
+
+logger = logging.getLogger("condigence.integrations.google")
+
+SCOPES = [
+    "https://www.googleapis.com/auth/gmail.readonly",
+    "https://www.googleapis.com/auth/gmail.send",
+    "https://www.googleapis.com/auth/spreadsheets.readonly",
+    "https://www.googleapis.com/auth/userinfo.email"
+]
+
+
+class GoogleClient:
+    def __init__(self):
+        self._credentials: Optional[Credentials] = None
+        self._gmail_service = None
+        self._sheets_service = None
+        self._connected_email: Optional[str] = None
+
+    def _get_credentials_path(self) -> str:
+        """Finds credentials file path from env or local config."""
+        if settings.GMAIL_CREDENTIALS_JSON_PATH and os.path.exists(settings.GMAIL_CREDENTIALS_JSON_PATH):
+            return settings.GMAIL_CREDENTIALS_JSON_PATH
+        local_path = os.path.join("config", "google_credentials.json")
+        if os.path.exists(local_path):
+            return local_path
+        return ""
+
+    def _get_token_path(self) -> str:
+        """Returns path to the saved user OAuth token."""
+        return settings.GOOGLE_TOKEN_JSON_PATH or os.path.join("config", "google_token.json")
+
+    def has_client_credentials(self) -> bool:
+        """Checks if client_secrets.json exists."""
+        return bool(self._get_credentials_path())
+
+    def get_auth_url(self, redirect_uri: Optional[str] = None) -> Dict[str, str]:
+        """
+        Builds Google OAuth consent URL.
+        """
+        creds_path = self._get_credentials_path()
+        if not creds_path:
+            raise FileNotFoundError("Google client credentials JSON not found in config/ or env.")
+
+        uri = redirect_uri or settings.GOOGLE_REDIRECT_URI
+        flow = Flow.from_client_secrets_file(
+            creds_path,
+            scopes=SCOPES,
+            redirect_uri=uri
+        )
+        auth_url, state = flow.authorization_url(
+            access_type="offline",
+            include_granted_scopes="true",
+            prompt="consent"
+        )
+        return {"auth_url": auth_url, "state": state, "redirect_uri": uri}
+
+    def exchange_code(self, code: str, redirect_uri: Optional[str] = None) -> Dict[str, Any]:
+        """
+        Exchanges authorization code for access & refresh tokens, saves token.json,
+        and retrieves connected user's email.
+        """
+        creds_path = self._get_credentials_path()
+        if not creds_path:
+            raise FileNotFoundError("Google client credentials JSON not found.")
+
+        uri = redirect_uri or settings.GOOGLE_REDIRECT_URI
+        flow = Flow.from_client_secrets_file(
+            creds_path,
+            scopes=SCOPES,
+            redirect_uri=uri
+        )
+        flow.fetch_token(code=code)
+        credentials = flow.credentials
+
+        token_path = self._get_token_path()
+        os.makedirs(os.path.dirname(token_path) or ".", exist_ok=True)
+        with open(token_path, "w", encoding="utf-8") as f:
+            f.write(credentials.to_json())
+
+        self._credentials = credentials
+        self._gmail_service = None
+        self._sheets_service = None
+
+        user_email = self.get_profile_email()
+        logger.info(f"Google Workspace connected successfully for account: {user_email}")
+        return {"status": "CONNECTED", "email": user_email}
+
+    def load_credentials(self) -> Optional[Credentials]:
+        """Loads and refreshes OAuth tokens from disk if present."""
+        token_path = self._get_token_path()
+        creds = None
+
+        if os.path.exists(token_path):
+            try:
+                creds = Credentials.from_authorized_user_file(token_path, SCOPES)
+            except Exception as e:
+                logger.warning(f"Error loading {token_path}: {e}")
+
+        if creds and creds.expired and creds.refresh_token:
+            try:
+                creds.refresh(Request())
+                with open(token_path, "w", encoding="utf-8") as f:
+                    f.write(creds.to_json())
+                logger.info("Refreshed Google OAuth access token successfully.")
+            except Exception as e:
+                logger.error(f"Failed to refresh Google OAuth token: {e}")
+                creds = None
+
+        self._credentials = creds
+        return creds
+
+    def is_connected(self) -> bool:
+        """Returns True if valid authenticated Google credentials are available."""
+        creds = self.load_credentials()
+        return creds is not None and creds.valid
+
+    def get_gmail_service(self):
+        """Builds Gmail v1 service."""
+        if not self._gmail_service:
+            creds = self.load_credentials()
+            if not creds or not creds.valid:
+                return None
+            self._gmail_service = build("gmail", "v1", credentials=creds, cache_discovery=False)
+        return self._gmail_service
+
+    def get_sheets_service(self):
+        """Builds Sheets v4 service."""
+        if not self._sheets_service:
+            creds = self.load_credentials()
+            if not creds or not creds.valid:
+                return None
+            self._sheets_service = build("sheets", "v4", credentials=creds, cache_discovery=False)
+        return self._sheets_service
+
+    def get_profile_email(self) -> str:
+        """Fetches connected Google account email."""
+        if self._connected_email:
+            return self._connected_email
+        service = self.get_gmail_service()
+        if not service:
+            return ""
+        try:
+            profile = service.users().getProfile(userId="me").execute()
+            self._connected_email = profile.get("emailAddress", "")
+            return self._connected_email
+        except Exception as e:
+            logger.error(f"Failed to get Gmail profile: {e}")
+            return ""
+
+    def get_status(self) -> Dict[str, Any]:
+        """Returns current connection health and details."""
+        has_client = self.has_client_credentials()
+        connected = self.is_connected()
+        email = self.get_profile_email() if connected else None
+
+        return {
+            "has_credentials_file": has_client,
+            "connected": connected,
+            "account_email": email,
+            "scopes": SCOPES if connected else [],
+            "credentials_file": os.path.basename(self._get_credentials_path()) if has_client else None
+        }
+
+    def fetch_unread_emails(self, max_results: int = 10) -> List[Dict[str, Any]]:
+        """
+        Fetches unread emails from Gmail inbox.
+        """
+        service = self.get_gmail_service()
+        if not service:
+            logger.warning("Gmail service not available. Please connect Google account.")
+            return []
+
+        try:
+            results = service.users().messages().list(
+                userId="me",
+                q="is:unread label:INBOX",
+                maxResults=max_results
+            ).execute()
+
+            messages = results.get("messages", [])
+            emails = []
+
+            for msg_meta in messages:
+                msg_id = msg_meta["id"]
+                msg = service.users().messages().get(userId="me", id=msg_id, format="full").execute()
+                
+                headers = {h["name"].lower(): h["value"] for h in msg.get("payload", {}).get("headers", [])}
+                sender = headers.get("from", "")
+                subject = headers.get("subject", "No Subject")
+                date_str = headers.get("date", "")
+                snippet = msg.get("snippet", "")
+
+                # Extract plain text body
+                body_text = snippet
+                payload = msg.get("payload", {})
+                parts = payload.get("parts", [])
+                if parts:
+                    for part in parts:
+                        if part.get("mimeType") == "text/plain" and "data" in part.get("body", {}):
+                            decoded = base64.urlsafe_b64decode(part["body"]["data"]).decode("utf-8", errors="ignore")
+                            body_text = decoded
+                            break
+                elif "data" in payload.get("body", {}):
+                    body_text = base64.urlsafe_b64decode(payload["body"]["data"]).decode("utf-8", errors="ignore")
+
+                # Parse email address from 'Sender Name <email@domain.com>'
+                clean_email = sender
+                clean_name = sender
+                if "<" in sender and ">" in sender:
+                    clean_name = sender.split("<")[0].strip().strip('"')
+                    clean_email = sender.split("<")[1].split(">")[0].strip()
+
+                emails.append({
+                    "id": msg_id,
+                    "thread_id": msg.get("threadId"),
+                    "sender_name": clean_name or clean_email,
+                    "sender_email": clean_email.lower(),
+                    "subject": subject,
+                    "date": date_str,
+                    "snippet": snippet,
+                    "body": body_text.strip()
+                })
+
+            return emails
+
+        except Exception as e:
+            logger.error(f"Error fetching unread emails from Gmail: {e}")
+            return []
+
+    def mark_email_as_read(self, message_id: str) -> bool:
+        """Removes the UNREAD label from a message."""
+        service = self.get_gmail_service()
+        if not service:
+            return False
+        try:
+            service.users().messages().modify(
+                userId="me",
+                id=message_id,
+                body={"removeLabelIds": ["UNREAD"]}
+            ).execute()
+            return True
+        except Exception as e:
+            logger.error(f"Failed to mark email {message_id} as read: {e}")
+            return False
+
+    def send_email(self, to_email: str, subject: str, body: str) -> Dict[str, Any]:
+        """
+        Sends an email using the authorized Gmail account.
+        """
+        service = self.get_gmail_service()
+        if not service:
+            logger.warning(f"[MOCK FALLBACK] Gmail not connected. Mocking send to {to_email}: '{subject}'")
+            return {"status": "MOCK_SENT", "message_id": f"mock_gmail_{int(datetime.now().timestamp())}", "to": to_email}
+
+        try:
+            message = MIMEText(body, "plain", "utf-8")
+            message["to"] = to_email
+            message["subject"] = subject
+            raw = base64.urlsafe_b64encode(message.as_bytes()).decode("utf-8")
+
+            sent_msg = service.users().messages().send(
+                userId="me",
+                body={"raw": raw}
+            ).execute()
+
+            logger.info(f"Successfully sent live email via Gmail to {to_email} (Msg ID: {sent_msg.get('id')})")
+            return {"status": "SENT", "message_id": sent_msg.get("id"), "to": to_email}
+
+        except HttpError as error:
+            logger.error(f"Gmail API error sending email to {to_email}: {error}")
+            raise error
+
+    def fetch_sheet_rows(self, spreadsheet_id: str, range_name: str = "A2:Z") -> List[List[Any]]:
+        """
+        Fetches rows from a Google Sheet (e.g., filled out via Google Form).
+        """
+        service = self.get_sheets_service()
+        if not service:
+            logger.warning("Sheets service not available. Please connect Google account.")
+            return []
+
+        try:
+            sheet = service.spreadsheets()
+            result = sheet.values().get(spreadsheetId=spreadsheet_id, range=range_name).execute()
+            rows = result.get("values", [])
+            return rows
+        except Exception as e:
+            logger.error(f"Error fetching rows from Google Sheet {spreadsheet_id}: {e}")
+            return []
+
+    def disconnect(self):
+        """Clears saved OAuth tokens."""
+        token_path = self._get_token_path()
+        if os.path.exists(token_path):
+            try:
+                os.remove(token_path)
+            except Exception as e:
+                logger.warning(f"Error removing {token_path}: {e}")
+        self._credentials = None
+        self._gmail_service = None
+        self._sheets_service = None
+        self._connected_email = None
+
+
+google_client = GoogleClient()
+

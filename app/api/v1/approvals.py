@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from typing import Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, status
 from app.models.approval import ApprovalTicket, ApprovalActionRequest, ApprovalStatus, ApprovalType
-from app.core.security import get_current_user_optional
+from app.core.security import require_admin_or_owner
 from app.core.audit import audit_service
 from app.integrations.communication.gmail_client import gmail_client
 from app.integrations.communication.whatsapp_client import whatsapp_client
@@ -24,7 +24,10 @@ def register_approval_ticket(ticket: ApprovalTicket):
 
 
 @router.get("", response_model=List[ApprovalTicket])
-async def list_approvals(status_filter: Optional[ApprovalStatus] = None):
+async def list_approvals(
+    status_filter: Optional[ApprovalStatus] = None,
+    current_user: dict = Depends(require_admin_or_owner)
+):
     tickets = list(_APPROVAL_TICKETS.values())
     if status_filter:
         tickets = [t for t in tickets if t.status == status_filter]
@@ -32,7 +35,10 @@ async def list_approvals(status_filter: Optional[ApprovalStatus] = None):
 
 
 @router.get("/{ticket_id}", response_model=ApprovalTicket)
-async def get_approval(ticket_id: str):
+async def get_approval(
+    ticket_id: str,
+    current_user: dict = Depends(require_admin_or_owner)
+):
     if ticket_id not in _APPROVAL_TICKETS:
         raise HTTPException(status_code=404, detail="Approval ticket not found")
     return _APPROVAL_TICKETS[ticket_id]
@@ -42,7 +48,7 @@ async def get_approval(ticket_id: str):
 async def handle_approval_action(
     ticket_id: str,
     action_req: ApprovalActionRequest,
-    current_user: dict = Depends(get_current_user_optional)
+    current_user: dict = Depends(require_admin_or_owner)
 ):
     if ticket_id not in _APPROVAL_TICKETS:
         raise HTTPException(status_code=404, detail="Approval ticket not found")
@@ -61,14 +67,55 @@ async def handle_approval_action(
 
         payload = ticket.payload
 
+        # 0. Handling Comprehensive Project Package Approval
+        if ticket.approval_type == ApprovalType.PROJECT_PACKAGE or ticket.approval_type == "PROJECT_PACKAGE":
+            mvp = payload.get("mvp_proposal", {})
+            quo = payload.get("quotation", {})
+            sow = payload.get("project_sow", {})
+            email_info = mvp.get("draft_email", {})
+
+            recipient = email_info.get("recipient") or mvp.get("contact_email") or "client@example.com"
+            project_name = payload.get("project_name", "AI System Project")
+            grand_total = quo.get("grand_total", 0)
+
+            comprehensive_body = (
+                f"Dear {payload.get('client_name', 'Client')},\n\n"
+                f"Thank you for connecting with Condigence LLP. We are pleased to deliver the complete Project Proposal, "
+                f"Architecture Scope, and Commercial Package for '{project_name}'.\n\n"
+                f"1. MVP SCOPE SUMMARY ({mvp.get('timeline_weeks', 3)} Weeks Delivery):\n"
+                f"{mvp.get('summary', '')}\n\n"
+                f"Core Modules:\n"
+            )
+            for f in mvp.get("p0_features", []):
+                comprehensive_body += f"- {f.get('feature')}: {f.get('description')} ({f.get('effort_days')} days)\n"
+
+            comprehensive_body += (
+                f"\n2. COMMERCIAL QUOTATION & PAYMENT MILESTONES:\n"
+                f"- Total Project Value: INR {grand_total:,.2f} (incl. 18% GST)\n"
+                f"- Milestone 1 (40%): Project Kickoff & Architecture Setup\n"
+                f"- Milestone 2 (40%): Working Beta MVP Demo & UAT Delivery\n"
+                f"- Milestone 3 (20%): Final Production Handover & Sign-off\n\n"
+                f"3. CONTRACT TERMS & IP OWNERSHIP ({sow.get('sow_number', 'SOW-2026')}):\n"
+                f"- Governing Law: {sow.get('governing_law', 'Laws of India')}\n"
+                f"- IP Assignment: {sow.get('ip_assignment', 'Exclusive client assignment upon settlement.')}\n"
+                f"- Warranty: {sow.get('warranty_period_days', 30)} days comprehensive bug-fix guarantee\n\n"
+                f"Please let us know your availability for a kickoff call this week.\n\n"
+                f"Warm regards,\nCondigence LLP Operations & Leadership Team"
+            )
+
+            await gmail_client.send_draft_email(
+                to_email=recipient,
+                subject=f"Official Project Proposal, Scope & Quotation: {project_name} – Condigence LLP",
+                body=comprehensive_body
+            )
+
         # 1. Handling MVP Proposal Approval (Gate 1 -> Gate 2 Transition)
-        if ticket.approval_type == ApprovalType.MVP_PROPOSAL or ticket.approval_type == "MVP_PROPOSAL":
+        elif ticket.approval_type == ApprovalType.MVP_PROPOSAL or ticket.approval_type == "MVP_PROPOSAL":
             email_info = payload.get("draft_email", {})
             recipient = email_info.get("recipient") or payload.get("contact_email") or "client@example.com"
             subject = email_info.get("subject", f"MVP Proposal: {payload.get('project_name', 'Client Project')}")
             body = email_info.get("body", "")
 
-            # Dispatch approved proposal email
             await gmail_client.send_draft_email(
                 to_email=recipient,
                 subject=subject,
@@ -107,7 +154,7 @@ async def handle_approval_action(
             except Exception as e:
                 logger.error(f"Error executing FinanceAgent after MVP approval: {e}")
 
-        # 2. Handling Commercial Quotation Approval (Gate 2 Finalization)
+        # 2. Handling Commercial Quotation Approval
         elif ticket.approval_type == ApprovalType.QUOTATION or ticket.approval_type == "QUOTATION":
             recipient = payload.get("contact_email") or "client@example.com"
             project_name = payload.get("project_name", "AI System MVP")

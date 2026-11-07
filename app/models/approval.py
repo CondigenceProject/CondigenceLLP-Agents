@@ -14,6 +14,8 @@ class ApprovalType(str, Enum):
     GENERAL = "GENERAL"
     MVP_PROPOSAL = "MVP_PROPOSAL"
     QUOTATION = "QUOTATION"
+    PROJECT_SOW = "PROJECT_SOW"
+    PROJECT_PACKAGE = "PROJECT_PACKAGE"
 
 
 class ApprovalStatus(str, Enum):

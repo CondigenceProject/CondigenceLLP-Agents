@@ -1,17 +1,29 @@
 """
 Gmail and WhatsApp Cloud API clients.
+Delegates to real GoogleClient when authenticated, with graceful fallback.
 """
 import logging
 from typing import Any, Dict
-from app.config import settings
+from app.integrations.google.google_client import google_client
 
 logger = logging.getLogger("condigence.integrations.comm")
 
 
 class GmailClient:
     async def send_draft_email(self, to_email: str, subject: str, body: str) -> Dict[str, Any]:
-        logger.info(f"[APPROVED ACTION] Sending email via Gmail API to {to_email}: '{subject}'")
-        return {"status": "SENT", "message_id": "mock_gmail_msg_987", "to": to_email}
+        """
+        Sends email via Gmail API if connected, or records mock delivery for local testing.
+        """
+        if google_client.is_connected():
+            logger.info(f"[LIVE ACTION] Sending email via authorized Gmail API to {to_email}: '{subject}'")
+            try:
+                return google_client.send_email(to_email=to_email, subject=subject, body=body)
+            except Exception as e:
+                logger.error(f"Live Gmail send failed ({e}), falling back to simulated send: {to_email}")
+                return {"status": "FAILED_MOCK_FALLBACK", "error": str(e), "to": to_email}
+        else:
+            logger.info(f"[MOCK FALLBACK] Google account not connected. Simulating email to {to_email}: '{subject}'")
+            return {"status": "SENT_MOCK", "message_id": "mock_gmail_msg_987", "to": to_email}
 
 
 class WhatsAppClient:

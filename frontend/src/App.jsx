@@ -23,8 +23,22 @@ import {
   Layers,
   History,
   ChevronRight,
-  Code2
+  ChevronDown,
+  ChevronUp,
+  Code2,
+  Copy,
+  ExternalLink,
+  Scale,
+  Briefcase,
+  TrendingUp,
+  UserCheck,
+  LogOut,
+  Zap
 } from 'lucide-react';
+import AuthView from './components/AuthView';
+import CustomerPortal from './components/CustomerPortal';
+import UsersAdminView from './components/UsersAdminView';
+import ConnectorsAdminView from './components/ConnectorsAdminView';
 
 const QUICK_DIRECTIVES = [
   { label: '🚀 Client MVP & Quotation', prompt: 'Client: Nexus Retail (contact: rishav.condigence@gmail.com). Raw requirement: Hume ek AI WhatsApp customer support bot chahiye hamare e-commerce store ke liye, jo order tracking bata sake, Notion inventory se connect ho, aur agar customer gussa ho toh human team ko notify kare. Timeline urgent hai around 3 weeks.' },
@@ -35,9 +49,108 @@ const QUICK_DIRECTIVES = [
   { label: '📁 Sync Notion Board', prompt: 'Sync Notion project board, detect blocked milestones and report sprint progress' }
 ];
 
+const FLEET_AGENTS = [
+  {
+    id: 'AI_CEO',
+    name: 'AI CEO',
+    role: 'Strategic Orchestrator',
+    tag: 'STRATEGIC_PLANNING',
+    color: '#818cf8',
+    gradient: 'linear-gradient(135deg, #6366f1, #4338ca)',
+    icon: Sparkles,
+    tools: ['Executive Router', 'Goal Decomposition', 'HITL Guardrails'],
+    description: 'Parses executive directives, extracts client entities, and schedules the multi-agent worker pipeline.'
+  },
+  {
+    id: 'CommsAgent',
+    name: 'Comms Agent',
+    role: 'Product & Scope',
+    tag: 'FORMULATE_MVP_PROPOSAL',
+    color: '#c084fc',
+    gradient: 'linear-gradient(135deg, #8b5cf6, #7c3aed)',
+    icon: Mail,
+    tools: ['MVP Scoper', 'Gmail API', 'Meta WhatsApp Cloud', 'Notion Sync'],
+    description: 'Synthesizes raw client requirements into Phase 1 MVP scopes, P0 feature matrices, and drafts proposal emails.'
+  },
+  {
+    id: 'FinanceAgent',
+    name: 'Finance Agent',
+    role: 'Commercial Rates',
+    tag: 'GENERATE_MARKET_QUOTATION',
+    color: '#34d399',
+    gradient: 'linear-gradient(135deg, #10b981, #059669)',
+    icon: DollarSign,
+    tools: ['Rate Card Engine', '18% GST Engine', 'Milestone Scheduler', 'Zoho Books'],
+    description: 'Calculates developer hourly rates, 10% contingency buffer, cloud infra allowance, and 40/40/20 milestone billing.'
+  },
+  {
+    id: 'ComplianceAgent',
+    name: 'Compliance Agent',
+    role: 'Legal SOW & IP',
+    tag: 'GENERATE_PROJECT_SOW',
+    color: '#22d3ee',
+    gradient: 'linear-gradient(135deg, #06b6d4, #0891b2)',
+    icon: Scale,
+    tools: ['SOW Generator', 'IP Rights Guard', 'NDA Registry', 'MCA/ROC Monitor'],
+    description: 'Drafts legally binding Statements of Work (SOW), IP ownership transfer terms, 3-year mutual NDAs, and DPDP Act compliance.'
+  },
+  {
+    id: 'HRAgent',
+    name: 'HR Agent',
+    role: 'Developer Staffing',
+    tag: 'ALLOCATE_PROJECT_RESOURCES',
+    color: '#f472b6',
+    gradient: 'linear-gradient(135deg, #ec4899, #db2777)',
+    icon: Users,
+    tools: ['Talent Roster', 'Capacity Allocator', 'TDS Calculator', 'Leave Tracker'],
+    description: 'Assigns engineering team members (AI Architect, Fullstack, UI/UX, DevOps) and verifies sprint capacity readiness.'
+  },
+  {
+    id: 'AnalyticsAgent',
+    name: 'Analytics Agent',
+    role: 'Profitability Margin',
+    tag: 'EVALUATE_PROJECT_MARGINS',
+    color: '#fbbf24',
+    gradient: 'linear-gradient(135deg, #f59e0b, #d97706)',
+    icon: TrendingUp,
+    tools: ['Unit Economics', 'Breakeven Engine', 'Gross Margin Model', 'P&L Analytics'],
+    description: 'Computes direct delivery wage costs, breakeven milestones, and confirms 55%+ gross margins for commercial viability.'
+  }
+];
+
 const API_BASE = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
 
 export default function App() {
+  const [currentUser, setCurrentUser] = useState(() => {
+    try {
+      const saved = localStorage.getItem('condigence_user');
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [authToken, setAuthToken] = useState(() => localStorage.getItem('condigence_token') || '');
+
+  const handleLoginSuccess = (user, token) => {
+    setCurrentUser(user);
+    setAuthToken(token);
+    localStorage.setItem('condigence_user', JSON.stringify(user));
+    localStorage.setItem('condigence_token', token);
+  };
+
+  const handleLogout = async () => {
+    try {
+      await fetch(`${API_BASE}/api/v1/auth/logout`, {
+        method: 'POST',
+        headers: authToken ? { 'Authorization': `Bearer ${authToken}` } : {}
+      });
+    } catch (e) {}
+    setCurrentUser(null);
+    setAuthToken('');
+    localStorage.removeItem('condigence_user');
+    localStorage.removeItem('condigence_token');
+  };
+
   const [activeTab, setActiveTab] = useState('overview');
   const [health, setHealth] = useState(null);
   const [serverOnline, setServerOnline] = useState(true);
@@ -52,15 +165,40 @@ export default function App() {
   const [goalInput, setGoalInput] = useState('');
   const [runningTask, setRunningTask] = useState(null);
   const [taskInProgress, setTaskInProgress] = useState(false);
+  const [simulatedExecutionStep, setSimulatedExecutionStep] = useState(0);
 
   // HITL Approval editing state
   const [editingTicketId, setEditingTicketId] = useState(null);
   const [editedPayloadText, setEditedPayloadText] = useState('');
   const [approvalFilter, setApprovalFilter] = useState('ALL');
 
+  // Audit Deliverable Inspection state
+  const [selectedAuditLog, setSelectedAuditLog] = useState(null);
+  const [expandedAuditIdx, setExpandedAuditIdx] = useState(null);
+  const [copiedNotification, setCopiedNotification] = useState(false);
+  const [selectedFleetAgent, setSelectedFleetAgent] = useState(null);
+
+  // Kinetic Simulation Loop during task execution
+  useEffect(() => {
+    let interval = null;
+    if (taskInProgress) {
+      setSimulatedExecutionStep(0);
+      interval = setInterval(() => {
+        setSimulatedExecutionStep((prev) => (prev + 1) % FLEET_AGENTS.length);
+      }, 2500);
+    } else {
+      setSimulatedExecutionStep(0);
+    }
+    return () => {
+      if (interval) clearInterval(interval);
+    };
+  }, [taskInProgress]);
+
   // Fetch initial data
   const fetchData = async () => {
     try {
+      const authHeader = authToken ? { 'Authorization': `Bearer ${authToken}` } : {};
+
       // 1. Health
       const hRes = await fetch(`${API_BASE}/health`);
       if (hRes.ok) {
@@ -70,16 +208,18 @@ export default function App() {
         setServerOnline(false);
       }
 
+      if (!authToken || currentUser?.role === 'CUSTOMER') return;
+
       // 2. Approvals
-      const appRes = await fetch(`${API_BASE}/api/v1/approvals`);
+      const appRes = await fetch(`${API_BASE}/api/v1/approvals`, { headers: authHeader });
       if (appRes.ok) setApprovals(await appRes.json());
 
       // 3. Audit Logs
-      const aRes = await fetch(`${API_BASE}/api/v1/audit/logs?limit=30`);
+      const aRes = await fetch(`${API_BASE}/api/v1/audit/logs?limit=40`, { headers: authHeader });
       if (aRes.ok) setAuditLogs(await aRes.json());
 
       // 4. Task History
-      const tRes = await fetch(`${API_BASE}/api/v1/agents/tasks`);
+      const tRes = await fetch(`${API_BASE}/api/v1/agents/tasks`, { headers: authHeader });
       if (tRes.ok) {
         const tasks = await tRes.json();
         setTasksHistory(tasks);
@@ -91,10 +231,11 @@ export default function App() {
   };
 
   useEffect(() => {
+    if (currentUser?.role === 'CUSTOMER') return;
     fetchData();
     const interval = setInterval(fetchData, 4000);
     return () => clearInterval(interval);
-  }, []);
+  }, [authToken, currentUser?.role]);
 
   // Handle Goal Launch
   const handleLaunchGoal = async (e, customPrompt = null) => {
@@ -110,10 +251,13 @@ export default function App() {
     try {
       const res = await fetch(`${API_BASE}/api/v1/agents/run`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${authToken}`
+        },
         body: JSON.stringify({
           goal: targetGoal,
-          requester_role: 'OWNER',
+          requester_role: currentUser?.role || 'OWNER',
           context: {}
         })
       });
@@ -145,14 +289,17 @@ export default function App() {
     try {
       const bodyPayload = {
         action: action,
-        notes: `Actioned via Owner Portal by Admin`
+        notes: `Actioned via Owner Portal by ${currentUser?.full_name || 'Admin'}`
       };
       if (modifiedPayload) {
         bodyPayload.modified_payload = modifiedPayload;
       }
       const res = await fetch(`${API_BASE}/api/v1/approvals/${ticketId}/action`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${authToken}`
+        },
         body: JSON.stringify(bodyPayload)
       });
       if (res.ok) {
@@ -169,7 +316,414 @@ export default function App() {
     }
   };
 
+  const copyToClipboard = (text) => {
+    navigator.clipboard.writeText(typeof text === 'string' ? text : JSON.stringify(text, null, 2));
+    setCopiedNotification(true);
+    setTimeout(() => setCopiedNotification(false), 2000);
+  };
+
   const pendingCount = approvals.filter(a => a.status === 'PENDING').length;
+
+  // Helper to render Deliverables for an Audit Log or Task Artifact
+  const renderDeliverableCard = (logOrArtifacts) => {
+    const data = logOrArtifacts?.details?.output || logOrArtifacts?.details?.input || logOrArtifacts?.artifacts || logOrArtifacts || {};
+    
+    const mvp = data.mvp_proposal || data.mvp || (data.p0_features ? data : null);
+    const quotation = data.quotation || (data.line_items ? data : null);
+    const sow = data.sow || data.project_sow || (data.ip_assignment ? data : null);
+    const staffing = data.staffing || data.resource_allocation || (data.staffing_roster ? data : null);
+    const analytics = data.project_analytics || (data.gross_margin_percentage ? data : null);
+    const invoice = data.invoice || data.invoice_draft || (data.invoice_number ? data : null);
+    const comms = data.draft_email || data.comms_draft || (data.body && data.subject ? data : null);
+    const payroll = data.payroll || data.payroll_draft || (data.net_payable ? data : null);
+    const compliance = data.filing_checklist || data.compliance_filing;
+    const strategicPlan = data.strategic_plan || (data.identified_agents ? data : null);
+
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+        {/* 1. STRATEGIC PLAN (AI CEO) */}
+        {strategicPlan && (
+          <div style={{
+            background: 'rgba(30, 41, 59, 0.75)',
+            border: '1px solid rgba(99, 102, 241, 0.4)',
+            borderRadius: '12px',
+            padding: '16px'
+          }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+              <span style={{ fontWeight: 600, color: '#a5b4fc', fontSize: '0.88rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <Sparkles size={16} /> Strategic Directive & Agent Chain
+              </span>
+              <span className="type-pill" style={{ background: 'rgba(99, 102, 241, 0.2)', color: '#818cf8' }}>AI_CEO</span>
+            </div>
+            <div style={{ fontSize: '0.82rem', color: '#cbd5e1', marginBottom: '8px' }}>
+              <strong>Directive: </strong>{strategicPlan.directive}
+            </div>
+            {strategicPlan.identified_agents && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', fontSize: '0.78rem' }}>
+                <span style={{ color: '#64748b' }}>Scheduled Agents:</span>
+                {strategicPlan.identified_agents.map((ag, i) => (
+                  <span key={i} className="agent-tag" style={{ fontSize: '0.74rem' }}>{ag}</span>
+                ))}
+              </div>
+            )}
+            {strategicPlan.reasoning && (
+              <p style={{ fontSize: '0.78rem', color: '#94a3b8', margin: '6px 0 0', fontStyle: 'italic' }}>
+                Strategy: {strategicPlan.reasoning}
+              </p>
+            )}
+          </div>
+        )}
+
+        {/* 2. MVP PROPOSAL (CommsAgent) */}
+        {mvp && (
+          <div style={{
+            background: 'rgba(15, 23, 42, 0.85)',
+            border: '1px solid rgba(139, 92, 246, 0.4)',
+            borderRadius: '12px',
+            padding: '18px'
+          }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+              <span style={{ fontWeight: 600, color: '#c4b5fd', fontSize: '0.92rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <Briefcase size={16} /> Phase 1 MVP Scope & Feature Matrix
+              </span>
+              <span className="type-pill mvp">⚡ {mvp.timeline_weeks || 3} Weeks Delivery</span>
+            </div>
+            <div style={{ fontSize: '0.84rem', color: '#e2e8f0', marginBottom: '8px' }}>
+              <strong>Project: </strong> {mvp.project_name} | <strong>Client: </strong> {mvp.client_name} ({mvp.contact_email})
+            </div>
+            <p style={{ fontSize: '0.8rem', color: '#94a3b8', marginBottom: '10px', lineHeight: '1.4' }}>
+              {mvp.summary}
+            </p>
+
+            {mvp.p0_features && (
+              <div style={{ marginBottom: '10px' }}>
+                <div style={{ fontSize: '0.76rem', fontWeight: 600, color: '#a78bfa', textTransform: 'uppercase', marginBottom: '6px' }}>
+                  Must-Have MVP Modules (P0):
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                  {mvp.p0_features.map((feat, idx) => (
+                    <div key={idx} style={{
+                      background: 'rgba(0, 0, 0, 0.3)',
+                      borderRadius: '6px',
+                      padding: '8px 10px',
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      fontSize: '0.8rem'
+                    }}>
+                      <div>
+                        <strong style={{ color: '#f1f5f9' }}>{feat.feature}: </strong>
+                        <span style={{ color: '#94a3b8' }}>{feat.description}</span>
+                      </div>
+                      <span style={{ color: '#818cf8', fontWeight: 600, marginLeft: '8px', whiteSpace: 'nowrap' }}>
+                        {feat.effort_days}d
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {mvp.tech_stack && (
+              <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap', alignItems: 'center', marginTop: '8px' }}>
+                <span style={{ fontSize: '0.76rem', color: '#64748b', marginRight: '4px' }}>Tech Stack:</span>
+                {mvp.tech_stack.map((t, idx) => (
+                  <span key={idx} className="tool-tag" style={{ fontSize: '0.72rem' }}>{t}</span>
+                ))}
+              </div>
+            )}
+
+            {mvp.draft_email && (
+              <div style={{ marginTop: '10px', background: 'rgba(0,0,0,0.3)', padding: '10px', borderRadius: '6px' }}>
+                <div style={{ color: '#6ee7b7', fontSize: '0.78rem', fontWeight: 600, marginBottom: '4px' }}>
+                  Drafted Proposal Email ({mvp.draft_email.recipient}):
+                </div>
+                <pre style={{ margin: 0, fontSize: '0.76rem', color: '#cbd5e1', whiteSpace: 'pre-wrap', maxHeight: '100px', overflowY: 'auto' }}>
+                  {mvp.draft_email.body}
+                </pre>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* 3. COMMERCIAL QUOTATION (FinanceAgent) */}
+        {quotation && (
+          <div style={{
+            background: 'rgba(15, 23, 42, 0.85)',
+            border: '1px solid rgba(16, 185, 129, 0.4)',
+            borderRadius: '12px',
+            padding: '18px'
+          }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+              <span style={{ fontWeight: 600, color: '#6ee7b7', fontSize: '0.92rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <DollarSign size={16} /> Commercial Quotation & Rates
+              </span>
+              <span className="type-pill quotation">{quotation.quotation_number || 'QUO-2026'}</span>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: '8px', fontSize: '0.8rem', marginBottom: '12px' }}>
+              <div>
+                <span style={{ color: '#64748b', display: 'block' }}>Dev Subtotal</span>
+                <span>₹{Number(quotation.dev_subtotal || 0).toLocaleString('en-IN')}</span>
+              </div>
+              <div>
+                <span style={{ color: '#64748b', display: 'block' }}>Contingency (10%)</span>
+                <span>₹{Number(quotation.contingency_amount || 0).toLocaleString('en-IN')}</span>
+              </div>
+              <div>
+                <span style={{ color: '#64748b', display: 'block' }}>Cloud Infra Buffer</span>
+                <span>₹{Number(quotation.cloud_infra_allowance || 0).toLocaleString('en-IN')}</span>
+              </div>
+              <div>
+                <span style={{ color: '#64748b', display: 'block' }}>GST (18%)</span>
+                <span>₹{Number(quotation.gst_amount || 0).toLocaleString('en-IN')}</span>
+              </div>
+              <div>
+                <span style={{ color: '#64748b', display: 'block' }}>Grand Total (INR)</span>
+                <strong style={{ color: '#34d399', fontSize: '1rem' }}>
+                  ₹{Number(quotation.grand_total || 0).toLocaleString('en-IN')}
+                </strong>
+              </div>
+            </div>
+
+            {/* Line items */}
+            {quotation.line_items && (
+              <div style={{ background: 'rgba(0,0,0,0.3)', borderRadius: '6px', padding: '8px 10px', fontSize: '0.78rem', marginBottom: '8px' }}>
+                <div style={{ color: '#94a3b8', fontWeight: 600, marginBottom: '4px' }}>Engineering Role Rates:</div>
+                {quotation.line_items.map((it, idx) => (
+                  <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', color: '#cbd5e1', padding: '2px 0' }}>
+                    <span>{it.role} ({it.hours} hrs @ ₹{it.hourly_rate}/hr)</span>
+                    <strong style={{ color: '#f1f5f9' }}>₹{Number(it.amount).toLocaleString('en-IN')}</strong>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Milestones */}
+            {quotation.milestones && (
+              <div style={{ background: 'rgba(0,0,0,0.25)', borderRadius: '6px', padding: '8px 10px', fontSize: '0.76rem' }}>
+                <div style={{ color: '#94a3b8', fontWeight: 600, marginBottom: '4px' }}>Payment Terms:</div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                  {quotation.milestones.map((m, idx) => (
+                    <div key={idx} style={{ display: 'flex', justifyContent: 'space-between' }}>
+                      <span style={{ color: '#cbd5e1' }}>{m.phase} ({m.percentage}%)</span>
+                      <strong style={{ color: '#6ee7b7' }}>₹{Number(m.amount).toLocaleString('en-IN')}</strong>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* 4. STATEMENT OF WORK / LEGAL TERMS (ComplianceAgent) */}
+        {sow && (
+          <div style={{
+            background: 'rgba(15, 23, 42, 0.85)',
+            border: '1px solid rgba(6, 182, 212, 0.4)',
+            borderRadius: '12px',
+            padding: '18px'
+          }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+              <span style={{ fontWeight: 600, color: '#67e8f9', fontSize: '0.92rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <Scale size={16} /> Statement of Work (SOW) & Legal Terms
+              </span>
+              <span className="type-pill compliance">{sow.sow_number || 'SOW-2026'}</span>
+            </div>
+            <div style={{ fontSize: '0.8rem', color: '#e2e8f0', marginBottom: '8px' }}>
+              <strong>Governing Law: </strong> {sow.governing_law || 'Laws of India'} | <strong>Warranty: </strong> {sow.warranty_period_days || 30} Days
+            </div>
+            
+            <div style={{ background: 'rgba(0, 0, 0, 0.3)', padding: '10px', borderRadius: '6px', fontSize: '0.78rem', marginBottom: '8px' }}>
+              <div style={{ color: '#67e8f9', fontWeight: 600, marginBottom: '3px' }}>IP Ownership Assignment Clause:</div>
+              <p style={{ margin: 0, color: '#cbd5e1', lineHeight: '1.4' }}>{sow.ip_assignment}</p>
+            </div>
+
+            <div style={{ background: 'rgba(0, 0, 0, 0.3)', padding: '10px', borderRadius: '6px', fontSize: '0.78rem', marginBottom: '8px' }}>
+              <div style={{ color: '#a5b4fc', fontWeight: 600, marginBottom: '3px' }}>Confidentiality & NDA:</div>
+              <p style={{ margin: 0, color: '#cbd5e1', lineHeight: '1.4' }}>{sow.confidentiality}</p>
+            </div>
+
+            {sow.domain_compliance && (
+              <div style={{ fontSize: '0.76rem', color: '#94a3b8' }}>
+                <strong>Domain Regulatory Checks: </strong>
+                {Array.isArray(sow.domain_compliance) ? sow.domain_compliance.join(', ') : sow.domain_compliance}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* 5. TEAM RESOURCE ALLOCATION (HRAgent) */}
+        {staffing && (
+          <div style={{
+            background: 'rgba(15, 23, 42, 0.85)',
+            border: '1px solid rgba(236, 72, 153, 0.4)',
+            borderRadius: '12px',
+            padding: '18px'
+          }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+              <span style={{ fontWeight: 600, color: '#f472b6', fontSize: '0.92rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <UserCheck size={16} /> Engineering Staffing & Capacity Roster
+              </span>
+              <span className="type-pill payroll">{staffing.resource_readiness || 'TEAM_LOCKED'}</span>
+            </div>
+
+            <div style={{ fontSize: '0.8rem', color: '#cbd5e1', marginBottom: '8px' }}>
+              Total Sprint Hours: <strong style={{ color: '#f472b6' }}>{staffing.total_allocated_hours} hrs</strong> | Capacity Risk: <strong style={{ color: '#34d399' }}>{staffing.capacity_risk || 'LOW'}</strong>
+            </div>
+
+            {staffing.staffing_roster && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', background: 'rgba(0,0,0,0.3)', padding: '8px 10px', borderRadius: '6px' }}>
+                {staffing.staffing_roster.map((r, idx) => (
+                  <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.78rem', color: '#cbd5e1' }}>
+                    <span><strong>{r.role}: </strong>{r.engineer_name || 'Assigned Specialist'}</span>
+                    <span style={{ color: '#a5b4fc', fontWeight: 600 }}>{r.assigned_hours}h ({r.availability || 'CONFIRMED'})</span>
+                  </div>
+                ))}
+              </div>
+            )}
+            {staffing.summary && (
+              <p style={{ fontSize: '0.76rem', color: '#94a3b8', margin: '6px 0 0' }}>{staffing.summary}</p>
+            )}
+          </div>
+        )}
+
+        {/* 6. PROJECT MARGIN & UNIT ECONOMICS (AnalyticsAgent) */}
+        {analytics && (
+          <div style={{
+            background: 'rgba(15, 23, 42, 0.85)',
+            border: '1px solid rgba(234, 179, 8, 0.4)',
+            borderRadius: '12px',
+            padding: '18px'
+          }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+              <span style={{ fontWeight: 600, color: '#fde047', fontSize: '0.92rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <TrendingUp size={16} /> Project Profitability & Unit Economics
+              </span>
+              <span className="type-pill" style={{ background: 'rgba(234, 179, 8, 0.2)', color: '#fde047' }}>
+                {analytics.commercial_health || 'HEALTHY'}
+              </span>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '8px', fontSize: '0.8rem', marginBottom: '10px' }}>
+              <div>
+                <span style={{ color: '#64748b', display: 'block' }}>Contract Value</span>
+                <strong>₹{Number(analytics.contract_value || 0).toLocaleString('en-IN')}</strong>
+              </div>
+              <div>
+                <span style={{ color: '#64748b', display: 'block' }}>Net Revenue (ex. GST)</span>
+                <span>₹{Number(analytics.net_revenue || 0).toLocaleString('en-IN')}</span>
+              </div>
+              <div>
+                <span style={{ color: '#64748b', display: 'block' }}>Delivery Wage Cost</span>
+                <span>₹{Number(analytics.internal_delivery_cost || 0).toLocaleString('en-IN')}</span>
+              </div>
+              <div>
+                <span style={{ color: '#64748b', display: 'block' }}>Gross Profit Margin</span>
+                <strong style={{ color: '#34d399', fontSize: '1rem' }}>{analytics.gross_margin_percentage}</strong>
+              </div>
+            </div>
+
+            <div style={{ background: 'rgba(0,0,0,0.3)', padding: '8px 10px', borderRadius: '6px', fontSize: '0.78rem', color: '#cbd5e1' }}>
+              <div><strong>Breakeven: </strong>{analytics.breakeven_milestone}</div>
+              <p style={{ margin: '4px 0 0', color: '#94a3b8' }}>{analytics.strategic_recommendations}</p>
+            </div>
+          </div>
+        )}
+
+        {/* 7. INVOICE DRAFT */}
+        {invoice && !quotation && (
+          <div style={{
+            background: 'rgba(15, 23, 42, 0.7)',
+            border: '1px solid rgba(99, 102, 241, 0.3)',
+            borderRadius: '10px',
+            padding: '14px',
+          }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+              <span style={{ fontWeight: 600, color: '#a5b4fc', fontSize: '0.86rem' }}>💵 Invoice Draft: {invoice.invoice_number}</span>
+              <span className="type-pill invoice">{invoice.status || 'DRAFT'}</span>
+            </div>
+            <div style={{ fontSize: '0.82rem', color: '#cbd5e1' }}>
+              Client: <strong>{invoice.client_name}</strong> | Total: <strong style={{ color: '#34d399' }}>₹{Number(invoice.total_amount).toLocaleString('en-IN')}</strong> (incl. 18% GST)
+            </div>
+          </div>
+        )}
+
+        {/* 8. GENERAL EMAIL DRAFT */}
+        {comms && !mvp && (
+          <div style={{
+            background: 'rgba(15, 23, 42, 0.7)',
+            border: '1px solid rgba(16, 185, 129, 0.3)',
+            borderRadius: '10px',
+            padding: '14px',
+          }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
+              <span style={{ fontWeight: 600, color: '#6ee7b7', fontSize: '0.86rem' }}>✉️ Client Email Draft</span>
+              <span className="type-pill email">{comms.channel || 'EMAIL'}</span>
+            </div>
+            <div style={{ fontSize: '0.8rem', color: '#cbd5e1', marginBottom: '4px' }}>
+              <strong>To: </strong>{comms.recipient} | <strong>Subject: </strong>{comms.subject}
+            </div>
+            <pre style={{ background: 'rgba(0, 0, 0, 0.3)', padding: '8px', borderRadius: '6px', fontSize: '0.78rem', color: '#94a3b8', whiteSpace: 'pre-wrap', margin: 0 }}>
+              {comms.body}
+            </pre>
+          </div>
+        )}
+
+        {/* 9. PAYROLL DRAFT */}
+        {payroll && (
+          <div style={{
+            background: 'rgba(15, 23, 42, 0.7)',
+            border: '1px solid rgba(236, 72, 153, 0.3)',
+            borderRadius: '10px',
+            padding: '14px',
+          }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
+              <span style={{ fontWeight: 600, color: '#f472b6', fontSize: '0.86rem' }}>📋 Monthly Payroll Draft ({payroll.month})</span>
+              <span className="type-pill payroll">{payroll.status || 'DRAFT'}</span>
+            </div>
+            <div style={{ fontSize: '0.8rem', color: '#cbd5e1' }}>
+              Headcount: <strong>{payroll.employee_count} Employees</strong> | Net Payable: <strong style={{ color: '#f472b6' }}>₹{Number(payroll.net_payable).toLocaleString('en-IN')}</strong>
+            </div>
+          </div>
+        )}
+
+        {/* 10. STATUTORY COMPLIANCE */}
+        {compliance && !sow && (
+          <div style={{
+            background: 'rgba(15, 23, 42, 0.7)',
+            border: '1px solid rgba(6, 182, 212, 0.3)',
+            borderRadius: '10px',
+            padding: '14px',
+          }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
+              <span style={{ fontWeight: 600, color: '#67e8f9', fontSize: '0.86rem' }}>🛡️ Statutory Filing ({compliance.form})</span>
+              <span className="type-pill compliance">{compliance.status || 'PREPARED'}</span>
+            </div>
+            <div style={{ fontSize: '0.8rem', color: '#cbd5e1' }}>
+              Authority: <strong>{compliance.statutory_body}</strong> | Deadline: <strong>{compliance.upcoming_deadline}</strong>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  // 1. Unauthenticated Gate
+  if (!currentUser) {
+    return <AuthView apiBase={API_BASE} onLoginSuccess={handleLoginSuccess} />;
+  }
+
+  // 2. Customer Portal Gate
+  if (currentUser.role === 'CUSTOMER') {
+    return (
+      <CustomerPortal
+        apiBase={API_BASE}
+        currentUser={currentUser}
+        authToken={authToken}
+        onLogout={handleLogout}
+      />
+    );
+  }
 
   return (
     <div className="app-container">
@@ -180,7 +734,7 @@ export default function App() {
             <Layers size={22} />
           </div>
           <div className="brand-text">
-            <h1>Condigence</h1>
+            <h1 className="shimmer-text">Condigence</h1>
             <span>AI Operations</span>
           </div>
         </div>
@@ -247,14 +801,59 @@ export default function App() {
               <span>Audit Trail</span>
             </div>
           </button>
+
+          {(currentUser?.role === 'OWNER' || currentUser?.role === 'ADMIN') && (
+            <button
+              className={`nav-item ${activeTab === 'connectors' ? 'active' : ''}`}
+              onClick={() => setActiveTab('connectors')}
+            >
+              <div className="nav-item-content">
+                <Zap size={18} />
+                <span>Inbound Connectors</span>
+              </div>
+            </button>
+          )}
+
+          {currentUser?.role === 'OWNER' && (
+            <button
+              className={`nav-item ${activeTab === 'users' ? 'active' : ''}`}
+              onClick={() => setActiveTab('users')}
+            >
+              <div className="nav-item-content">
+                <Users size={18} />
+                <span>Team & Staff</span>
+              </div>
+            </button>
+          )}
         </nav>
 
-        <div className="user-profile">
-          <div className="user-avatar">AD</div>
-          <div className="user-info">
-            <div className="name">Admin</div>
-            <div className="role">Owner • Strategic Oversight</div>
+        <div className="user-profile" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 14px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <div className="user-avatar" style={{ background: 'linear-gradient(135deg, #6366f1, #3b82f6)' }}>
+              {currentUser?.full_name ? currentUser.full_name.slice(0, 2).toUpperCase() : 'OW'}
+            </div>
+            <div className="user-info">
+              <div className="name" style={{ fontSize: '0.84rem' }}>{currentUser?.full_name || currentUser?.email}</div>
+              <div className="role" style={{ fontSize: '0.72rem', color: '#a5b4fc' }}>{currentUser?.role} • Strategic Access</div>
+            </div>
           </div>
+          <button
+            onClick={handleLogout}
+            title="Sign Out"
+            style={{
+              background: 'rgba(239, 68, 68, 0.1)',
+              border: '1px solid rgba(239, 68, 68, 0.25)',
+              color: '#f87171',
+              cursor: 'pointer',
+              padding: '6px',
+              borderRadius: '6px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center'
+            }}
+          >
+            <LogOut size={15} />
+          </button>
         </div>
       </aside>
 
@@ -264,14 +863,16 @@ export default function App() {
         <header className="header">
           <div>
             <h2>
-              {activeTab === 'overview' && 'Executive Virtual Management'}
+              {activeTab === 'overview' && 'Executive Virtual Operations'}
               {activeTab === 'approvals' && 'Human-in-the-Loop Approval Queue'}
               {activeTab === 'command' && 'AI CEO Directive Center'}
               {activeTab === 'history' && 'Agent Execution & Directive History'}
               {activeTab === 'fleet' && 'Specialized Agent Fleet'}
-              {activeTab === 'audit' && 'Immutable Audit Logs'}
+              {activeTab === 'audit' && 'Immutable Audit Logs & Deliverable Inspector'}
+              {activeTab === 'connectors' && 'Inbound Connectors (Gmail, Google Forms & Sheets)'}
+              {activeTab === 'users' && 'Staff Directory & Privilege Governance'}
             </h2>
-            <p>Multi-Agent operations with strict Human-In-The-Loop authorization gates.</p>
+            <p>Autonomous Multi-Agent operations with strict Human-In-The-Loop authorization gates.</p>
           </div>
 
           <div className="system-status-bar">
@@ -391,6 +992,174 @@ export default function App() {
           </div>
         </div>
 
+        {/* KINETIC AGENT COLLABORATION WAR ROOM CANVAS */}
+        {(activeTab === 'overview' || activeTab === 'command' || activeTab === 'fleet') && (
+          <div className="glass-panel war-room-wrap">
+            <div className="war-room-header">
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                <div className="brand-icon" style={{ width: '34px', height: '34px', borderRadius: '8px' }}>
+                  <Cpu size={18} />
+                </div>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 700, color: '#f8fafc', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <span>Agentic Operations War Room & Live Mesh</span>
+                    <span className="type-pill" style={{ background: 'rgba(16, 185, 129, 0.15)', color: '#34d399', fontSize: '0.68rem', padding: '2px 8px' }}>
+                      ● ACTIVE MESH
+                    </span>
+                  </h3>
+                  <p style={{ margin: '2px 0 0', fontSize: '0.78rem', color: '#94a3b8' }}>
+                    Kinetic coordination across Tier 1 AI CEO & Tier 2 LangGraph Specialist Agents
+                  </p>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', gap: '8px' }}>
+                <button
+                  className="btn-secondary"
+                  onClick={() => setSelectedFleetAgent(selectedFleetAgent ? null : FLEET_AGENTS[0])}
+                  style={{ padding: '6px 12px', fontSize: '0.78rem', display: 'flex', alignItems: 'center', gap: '6px' }}
+                >
+                  <Layers size={14} />
+                  <span>{selectedFleetAgent ? 'Hide Spec Panel' : 'Inspect Agent Specs'}</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="war-room-canvas">
+              {/* Telemetry HUD Bar */}
+              <div className="telemetry-hud">
+                <div className="telemetry-item">
+                  <div className="telemetry-dot" />
+                  <span>MESH STATE: <strong>{taskInProgress ? 'PIPELINE_ORCHESTRATING' : 'READY_STANDBY'}</strong></span>
+                </div>
+                <div className="telemetry-item">
+                  <span>MODEL: <strong>GROQ_LLAMA_3.3_70B</strong></span>
+                </div>
+                <div className="telemetry-item">
+                  <span>ORCHESTRATOR: <strong>LANGGRAPH_v0.2</strong></span>
+                </div>
+                <div className="telemetry-item">
+                  <span>SECURITY GATEWAY: <strong style={{ color: '#34d399' }}>HITL_ENFORCED</strong></span>
+                </div>
+              </div>
+
+              {/* Kinetic Nodes Grid */}
+              <div className="agent-nodes-grid">
+                {FLEET_AGENTS.map((agent, idx) => {
+                  const isCurrentActive = taskInProgress && (simulatedExecutionStep === idx);
+                  const isTaskCompleted = Boolean(runningTask?.steps?.some(s => s.agent === agent.id));
+                  const isSelected = selectedFleetAgent?.id === agent.id;
+                  const AgentIcon = agent.icon;
+
+                  return (
+                    <div
+                      key={agent.id}
+                      className={`agent-node-card ${isCurrentActive ? 'active' : ''} ${isTaskCompleted ? 'completed' : ''}`}
+                      style={{
+                        borderColor: isSelected ? agent.color : (isCurrentActive ? agent.color : undefined)
+                      }}
+                      onClick={() => setSelectedFleetAgent(agent)}
+                    >
+                      {/* Pulsing radar wave when actively computing */}
+                      {isCurrentActive && <div className="radar-ring" style={{ borderColor: agent.color }} />}
+
+                      <div
+                        className="agent-node-avatar"
+                        style={{
+                          background: agent.gradient,
+                          boxShadow: isCurrentActive ? `0 0 20px ${agent.color}` : `0 4px 12px rgba(0,0,0,0.5)`
+                        }}
+                      >
+                        <AgentIcon size={22} color="#fff" />
+                      </div>
+
+                      <div className="agent-node-name">{agent.name}</div>
+                      <div className="agent-node-role">{agent.role}</div>
+
+                      <div
+                        className="agent-node-badge"
+                        style={{
+                          background: isCurrentActive
+                            ? `${agent.color}33`
+                            : isTaskCompleted
+                            ? 'rgba(16, 185, 129, 0.2)'
+                            : 'rgba(255, 255, 255, 0.05)',
+                          color: isCurrentActive
+                            ? agent.color
+                            : isTaskCompleted
+                            ? '#34d399'
+                            : '#94a3b8',
+                          border: `1px solid ${isCurrentActive ? agent.color : isTaskCompleted ? 'rgba(16, 185, 129, 0.4)' : 'transparent'}`
+                        }}
+                      >
+                        {isCurrentActive ? (
+                          <>
+                            <RefreshCw size={10} className="animate-spin" />
+                            <span>Computing</span>
+                          </>
+                        ) : isTaskCompleted ? (
+                          <>
+                            <CheckCircle2 size={10} />
+                            <span>Verified</span>
+                          </>
+                        ) : (
+                          <span>Ready</span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Selected Fleet Agent Quick Inspector Card */}
+              {selectedFleetAgent && (
+                <div style={{
+                  marginTop: '18px',
+                  background: 'rgba(10, 15, 29, 0.95)',
+                  border: `1px solid ${selectedFleetAgent.color}44`,
+                  borderRadius: '12px',
+                  padding: '16px 20px',
+                  position: 'relative'
+                }}>
+                  <button
+                    onClick={() => setSelectedFleetAgent(null)}
+                    style={{
+                      position: 'absolute',
+                      top: '12px',
+                      right: '12px',
+                      background: 'none',
+                      border: 'none',
+                      color: '#94a3b8',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    <X size={16} />
+                  </button>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '8px' }}>
+                    <span style={{ fontSize: '0.95rem', fontWeight: 700, color: selectedFleetAgent.color }}>
+                      {selectedFleetAgent.name} ({selectedFleetAgent.role})
+                    </span>
+                    <span className="type-pill" style={{ background: `${selectedFleetAgent.color}22`, color: selectedFleetAgent.color, fontSize: '0.72rem' }}>
+                      Directive Tag: {selectedFleetAgent.tag}
+                    </span>
+                  </div>
+                  <p style={{ fontSize: '0.82rem', color: '#cbd5e1', margin: '0 0 10px', lineHeight: '1.4' }}>
+                    {selectedFleetAgent.description}
+                  </p>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: '0.76rem', color: '#64748b' }}>Connected Tools & Skills:</span>
+                    {selectedFleetAgent.tools.map((t, idx) => (
+                      <span key={idx} className="tool-tag" style={{ border: `1px solid ${selectedFleetAgent.color}33`, color: '#e2e8f0' }}>
+                        {t}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* AI COMMAND BOX (Visible on Overview & Command) */}
         {(activeTab === 'overview' || activeTab === 'command') && (
           <div className="command-box">
@@ -431,7 +1200,7 @@ export default function App() {
               <input
                 type="text"
                 className="command-input"
-                placeholder="e.g. Draft monthly client invoice for Acme Corp and prepare notification email..."
+                placeholder="e.g. Client: Nexus Retail. Raw requirement: Build an AI WhatsApp bot with Notion inventory sync..."
                 value={goalInput}
                 onChange={(e) => setGoalInput(e.target.value)}
                 disabled={taskInProgress}
@@ -482,333 +1251,8 @@ export default function App() {
 
                 {/* Generated Artifacts Section */}
                 {runningTask.artifacts && Object.keys(runningTask.artifacts).length > 0 && (
-                  <div style={{ marginTop: '18px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                    {/* MVP PROPOSAL CARD */}
-                    {runningTask.artifacts.mvp_proposal && (
-                      <div style={{
-                        background: 'rgba(15, 23, 42, 0.85)',
-                        border: '1px solid rgba(139, 92, 246, 0.4)',
-                        borderRadius: '12px',
-                        padding: '18px',
-                      }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-                          <span style={{ fontWeight: 600, color: '#c4b5fd', fontSize: '0.95rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                            <Sparkles size={16} /> Phase 1 MVP Scope & Specification
-                          </span>
-                          <span className="type-pill mvp">⚡ {runningTask.artifacts.mvp_proposal.timeline_weeks} Weeks Delivery</span>
-                        </div>
-                        <div style={{ fontSize: '0.88rem', color: '#e2e8f0', marginBottom: '10px' }}>
-                          <strong>Project: </strong> {runningTask.artifacts.mvp_proposal.project_name} | <strong>Client: </strong> {runningTask.artifacts.mvp_proposal.client_name} ({runningTask.artifacts.mvp_proposal.contact_email})
-                        </div>
-                        <p style={{ fontSize: '0.84rem', color: '#94a3b8', marginBottom: '12px', lineHeight: '1.5' }}>
-                          {runningTask.artifacts.mvp_proposal.summary}
-                        </p>
-                        
-                        {/* P0 Features */}
-                        {runningTask.artifacts.mvp_proposal.p0_features && (
-                          <div style={{ marginBottom: '12px' }}>
-                            <div style={{ fontSize: '0.8rem', fontWeight: 600, color: '#a78bfa', marginBottom: '6px', textTransform: 'uppercase' }}>
-                              Core MVP Modules (P0):
-                            </div>
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                              {runningTask.artifacts.mvp_proposal.p0_features.map((feat, fIdx) => (
-                                <div key={fIdx} style={{
-                                  background: 'rgba(0,0,0,0.3)',
-                                  borderRadius: '6px',
-                                  padding: '8px 12px',
-                                  display: 'flex',
-                                  justifyContent: 'space-between',
-                                  alignItems: 'center',
-                                  fontSize: '0.82rem'
-                                }}>
-                                  <div>
-                                    <strong style={{ color: '#f1f5f9' }}>{feat.feature}: </strong>
-                                    <span style={{ color: '#94a3b8' }}>{feat.description}</span>
-                                  </div>
-                                  <span style={{ color: '#818cf8', fontWeight: 600, marginLeft: '10px', whiteSpace: 'nowrap' }}>
-                                    {feat.effort_days}d
-                                  </span>
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                        )}
-
-                        {/* Out of Scope & Tech Stack */}
-                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px', fontSize: '0.8rem' }}>
-                          {runningTask.artifacts.mvp_proposal.out_of_scope && (
-                            <div>
-                              <div style={{ color: '#f87171', fontWeight: 600, marginBottom: '4px' }}>Deferred to Phase 2:</div>
-                              <ul style={{ margin: 0, paddingLeft: '16px', color: '#94a3b8' }}>
-                                {runningTask.artifacts.mvp_proposal.out_of_scope.map((item, idx) => (
-                                  <li key={idx}>{item}</li>
-                                ))}
-                              </ul>
-                            </div>
-                          )}
-                          {runningTask.artifacts.mvp_proposal.tech_stack && (
-                            <div>
-                              <div style={{ color: '#38bdf8', fontWeight: 600, marginBottom: '4px' }}>Recommended Stack:</div>
-                              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
-                                {runningTask.artifacts.mvp_proposal.tech_stack.map((t, idx) => (
-                                  <span key={idx} className="tool-tag">{t}</span>
-                                ))}
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    )}
-
-                    {/* QUOTATION CARD */}
-                    {runningTask.artifacts.quotation && (
-                      <div style={{
-                        background: 'rgba(15, 23, 42, 0.85)',
-                        border: '1px solid rgba(16, 185, 129, 0.4)',
-                        borderRadius: '12px',
-                        padding: '18px',
-                      }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-                          <span style={{ fontWeight: 600, color: '#6ee7b7', fontSize: '0.95rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                            <DollarSign size={16} /> Market-Standard Commercial Quotation
-                          </span>
-                          <span className="type-pill quotation">{runningTask.artifacts.quotation.quotation_number}</span>
-                        </div>
-                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '10px', fontSize: '0.84rem', marginBottom: '14px' }}>
-                          <div>
-                            <span style={{ color: '#64748b', display: 'block' }}>Dev Subtotal</span>
-                            <span>₹{Number(runningTask.artifacts.quotation.dev_subtotal || 0).toLocaleString('en-IN')}</span>
-                          </div>
-                          <div>
-                            <span style={{ color: '#64748b', display: 'block' }}>Contingency (10%)</span>
-                            <span>₹{Number(runningTask.artifacts.quotation.contingency_amount || 0).toLocaleString('en-IN')}</span>
-                          </div>
-                          <div>
-                            <span style={{ color: '#64748b', display: 'block' }}>Cloud/API Infra</span>
-                            <span>₹{Number(runningTask.artifacts.quotation.cloud_infra_allowance || 0).toLocaleString('en-IN')}</span>
-                          </div>
-                          <div>
-                            <span style={{ color: '#64748b', display: 'block' }}>GST (18%)</span>
-                            <span>₹{Number(runningTask.artifacts.quotation.gst_amount || 0).toLocaleString('en-IN')}</span>
-                          </div>
-                          <div>
-                            <span style={{ color: '#64748b', display: 'block' }}>Grand Total (INR)</span>
-                            <strong style={{ color: '#34d399', fontSize: '1rem' }}>₹{Number(runningTask.artifacts.quotation.grand_total || 0).toLocaleString('en-IN')}</strong>
-                          </div>
-                        </div>
-
-                        {/* Milestones */}
-                        {runningTask.artifacts.quotation.milestones && (
-                          <div style={{ background: 'rgba(0,0,0,0.3)', borderRadius: '8px', padding: '10px 14px', fontSize: '0.8rem' }}>
-                            <div style={{ color: '#94a3b8', fontWeight: 600, marginBottom: '6px' }}>Milestone Payment Terms:</div>
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                              {runningTask.artifacts.quotation.milestones.map((ms, idx) => (
-                                <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', color: '#cbd5e1' }}>
-                                  <span>{ms.phase} ({ms.percentage}%)</span>
-                                  <strong style={{ color: '#6ee7b7' }}>₹{Number(ms.amount).toLocaleString('en-IN')}</strong>
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    )}
-
-                    {/* INVOICE CARD */}
-                    {runningTask.artifacts.invoice_draft && (
-                      <div style={{
-                        background: 'rgba(15, 23, 42, 0.7)',
-                        border: '1px solid rgba(99, 102, 241, 0.3)',
-                        borderRadius: '10px',
-                        padding: '16px',
-                      }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-                          <span style={{ fontWeight: 600, color: '#a5b4fc', fontSize: '0.9rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                            <DollarSign size={16} /> Generated Invoice Draft
-                          </span>
-                          <span className="type-pill invoice">{runningTask.artifacts.invoice_draft.status}</span>
-                        </div>
-                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '10px', fontSize: '0.84rem' }}>
-                          <div>
-                            <span style={{ color: '#64748b', display: 'block' }}>Invoice #</span>
-                            <strong>{runningTask.artifacts.invoice_draft.invoice_number}</strong>
-                          </div>
-                          <div>
-                            <span style={{ color: '#64748b', display: 'block' }}>Client</span>
-                            <strong>{runningTask.artifacts.invoice_draft.client_name}</strong>
-                          </div>
-                          <div>
-                            <span style={{ color: '#64748b', display: 'block' }}>Base Amount</span>
-                            <span>₹{Number(runningTask.artifacts.invoice_draft.base_amount).toLocaleString('en-IN')}</span>
-                          </div>
-                          <div>
-                            <span style={{ color: '#64748b', display: 'block' }}>GST (18%)</span>
-                            <span>₹{Number(runningTask.artifacts.invoice_draft.gst_amount).toLocaleString('en-IN')}</span>
-                          </div>
-                          <div>
-                            <span style={{ color: '#64748b', display: 'block' }}>Total Amount</span>
-                            <strong style={{ color: '#34d399' }}>₹{Number(runningTask.artifacts.invoice_draft.total_amount).toLocaleString('en-IN')}</strong>
-                          </div>
-                        </div>
-                      </div>
-                    )}
-
-                    {/* COMMS / EMAIL CARD */}
-                    {runningTask.artifacts.comms_draft && (
-                      <div style={{
-                        background: 'rgba(15, 23, 42, 0.7)',
-                        border: '1px solid rgba(16, 185, 129, 0.3)',
-                        borderRadius: '10px',
-                        padding: '16px',
-                      }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-                          <span style={{ fontWeight: 600, color: '#6ee7b7', fontSize: '0.9rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                            <Mail size={16} /> Drafted Client Email
-                          </span>
-                          <span className="type-pill email">{runningTask.artifacts.comms_draft.channel || 'EMAIL'}</span>
-                        </div>
-                        <div style={{ fontSize: '0.84rem', marginBottom: '6px' }}>
-                          <span style={{ color: '#64748b' }}>To: </span>
-                          <span>{runningTask.artifacts.comms_draft.recipient}</span>
-                        </div>
-                        <div style={{ fontSize: '0.84rem', marginBottom: '10px' }}>
-                          <span style={{ color: '#64748b' }}>Subject: </span>
-                          <strong>{runningTask.artifacts.comms_draft.subject}</strong>
-                        </div>
-                        <pre style={{
-                          background: 'rgba(0, 0, 0, 0.3)',
-                          padding: '12px',
-                          borderRadius: '6px',
-                          whiteSpace: 'pre-wrap',
-                          fontFamily: 'inherit',
-                          fontSize: '0.83rem',
-                          color: '#cbd5e1',
-                          margin: 0
-                        }}>
-                          {runningTask.artifacts.comms_draft.body}
-                        </pre>
-                      </div>
-                    )}
-
-                    {/* PAYROLL / HR CARD */}
-                    {runningTask.artifacts.payroll_draft && (
-                      <div style={{
-                        background: 'rgba(15, 23, 42, 0.7)',
-                        border: '1px solid rgba(236, 72, 153, 0.3)',
-                        borderRadius: '10px',
-                        padding: '16px',
-                      }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-                          <span style={{ fontWeight: 600, color: '#f472b6', fontSize: '0.9rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                            <Users size={16} /> Drafted Payroll & HR Authorization
-                          </span>
-                          <span className="type-pill payroll">{runningTask.artifacts.payroll_draft.status}</span>
-                        </div>
-                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '10px', fontSize: '0.84rem' }}>
-                          <div>
-                            <span style={{ color: '#64748b', display: 'block' }}>Disbursement Month</span>
-                            <strong>{runningTask.artifacts.payroll_draft.month}</strong>
-                          </div>
-                          <div>
-                            <span style={{ color: '#64748b', display: 'block' }}>Team Headcount</span>
-                            <strong>{runningTask.artifacts.payroll_draft.employee_count} Employees</strong>
-                          </div>
-                          <div>
-                            <span style={{ color: '#64748b', display: 'block' }}>Gross Payroll</span>
-                            <span>₹{Number(runningTask.artifacts.payroll_draft.total_gross_disbursement).toLocaleString('en-IN')}</span>
-                          </div>
-                          <div>
-                            <span style={{ color: '#64748b', display: 'block' }}>TDS Deductions</span>
-                            <span>₹{Number(runningTask.artifacts.payroll_draft.statutory_deductions_tds).toLocaleString('en-IN')}</span>
-                          </div>
-                          <div>
-                            <span style={{ color: '#64748b', display: 'block' }}>Net Payable</span>
-                            <strong style={{ color: '#f472b6' }}>₹{Number(runningTask.artifacts.payroll_draft.net_payable).toLocaleString('en-IN')}</strong>
-                          </div>
-                        </div>
-                      </div>
-                    )}
-
-                    {/* COMPLIANCE CARD */}
-                    {runningTask.artifacts.compliance_filing && (
-                      <div style={{
-                        background: 'rgba(15, 23, 42, 0.7)',
-                        border: '1px solid rgba(6, 182, 212, 0.3)',
-                        borderRadius: '10px',
-                        padding: '16px',
-                      }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-                          <span style={{ fontWeight: 600, color: '#67e8f9', fontSize: '0.9rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                            <ShieldCheck size={16} /> Statutory Compliance Dossier
-                          </span>
-                          <span className="type-pill compliance">{runningTask.artifacts.compliance_filing.status}</span>
-                        </div>
-                        <div style={{ fontSize: '0.84rem', color: '#cbd5e1', marginBottom: '6px' }}>
-                          <strong>Form: </strong> {runningTask.artifacts.compliance_filing.form} | <strong>Authority: </strong> {runningTask.artifacts.compliance_filing.statutory_body}
-                        </div>
-                        <div style={{ fontSize: '0.82rem', color: '#94a3b8' }}>
-                          📅 Deadline: <strong>{runningTask.artifacts.compliance_filing.upcoming_deadline}</strong>
-                        </div>
-                      </div>
-                    )}
-
-                    {/* PROJECT / NOTION CARD */}
-                    {runningTask.artifacts.project_status && (
-                      <div style={{
-                        background: 'rgba(15, 23, 42, 0.7)',
-                        border: '1px solid rgba(168, 85, 247, 0.3)',
-                        borderRadius: '10px',
-                        padding: '16px',
-                      }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                          <span style={{ fontWeight: 600, color: '#c084fc', fontSize: '0.9rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                            <FolderKanban size={16} /> Project Board Sync ({runningTask.artifacts.project_status.platform})
-                          </span>
-                          <span className="type-pill" style={{ background: 'rgba(168, 85, 247, 0.2)', color: '#c084fc' }}>Active</span>
-                        </div>
-                        <p style={{ fontSize: '0.84rem', color: '#cbd5e1', margin: '4px 0 8px' }}>
-                          {runningTask.artifacts.project_status.highlight}
-                        </p>
-                        <div style={{ fontSize: '0.8rem', color: '#94a3b8' }}>
-                          Tasks on track: <strong>{runningTask.artifacts.project_status.tasks_on_track}</strong> | At risk: <strong>{runningTask.artifacts.project_status.tasks_at_risk}</strong>
-                        </div>
-                      </div>
-                    )}
-
-                    {/* ANALYTICS / P&L CARD */}
-                    {runningTask.artifacts.financial_report && (
-                      <div style={{
-                        background: 'rgba(15, 23, 42, 0.7)',
-                        border: '1px solid rgba(234, 179, 8, 0.3)',
-                        borderRadius: '10px',
-                        padding: '16px',
-                      }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-                          <span style={{ fontWeight: 600, color: '#fde047', fontSize: '0.9rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                            <BarChart3 size={16} /> Executive P&L & Revenue Metrics
-                          </span>
-                          <span className="type-pill" style={{ background: 'rgba(234, 179, 8, 0.2)', color: '#fde047' }}>{runningTask.artifacts.financial_report.period}</span>
-                        </div>
-                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '10px', fontSize: '0.84rem' }}>
-                          <div>
-                            <span style={{ color: '#64748b', display: 'block' }}>Gross Revenue</span>
-                            <strong style={{ color: '#34d399' }}>₹{Number(runningTask.artifacts.financial_report.gross_revenue).toLocaleString('en-IN')}</strong>
-                          </div>
-                          <div>
-                            <span style={{ color: '#64748b', display: 'block' }}>OpEx</span>
-                            <span>₹{Number(runningTask.artifacts.financial_report.operating_expenses).toLocaleString('en-IN')}</span>
-                          </div>
-                          <div>
-                            <span style={{ color: '#64748b', display: 'block' }}>Net Margin</span>
-                            <strong>{runningTask.artifacts.financial_report.net_operating_margin}</strong>
-                          </div>
-                          <div>
-                            <span style={{ color: '#64748b', display: 'block' }}>Cash Health</span>
-                            <strong style={{ color: '#38bdf8' }}>{runningTask.artifacts.financial_report.cash_flow_health}</strong>
-                          </div>
-                        </div>
-                      </div>
-                    )}
+                  <div style={{ marginTop: '18px' }}>
+                    {renderDeliverableCard(runningTask.artifacts)}
                   </div>
                 )}
               </div>
@@ -839,7 +1283,7 @@ export default function App() {
                 <p>No task history yet. Submit a directive in "AI Command" to see agents in action.</p>
               </div>
             ) : (
-              <div style={{ display: 'grid', gridTemplateColumns: selectedTask ? '1fr 1.2fr' : '1fr', gap: '20px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: selectedTask ? '1fr 1.25fr' : '1fr', gap: '20px' }}>
                 {/* Tasks List */}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                   {tasksHistory.map((task) => (
@@ -892,7 +1336,7 @@ export default function App() {
                   }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '12px' }}>
                       <h4 style={{ margin: 0, fontSize: '0.98rem', display: 'flex', alignItems: 'center', gap: '8px', color: '#a5b4fc' }}>
-                        <Sparkles size={16} /> Detailed Execution Trace
+                        <Sparkles size={16} /> Detailed Execution Trace & Deliverables
                       </h4>
                       <span className="type-pill" style={{ background: 'rgba(99, 102, 241, 0.2)', color: '#818cf8' }}>
                         {selectedTask.status}
@@ -907,19 +1351,19 @@ export default function App() {
                     {/* Stepper Breakdown */}
                     <div style={{ marginBottom: '18px' }}>
                       <span style={{ color: '#64748b', fontSize: '0.8rem', display: 'block', marginBottom: '8px' }}>Agent Execution Flow:</span>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                         {selectedTask.steps?.map((step, idx) => (
                           <div key={idx} style={{
                             background: 'rgba(15, 23, 42, 0.6)',
                             border: '1px solid rgba(255, 255, 255, 0.05)',
                             borderRadius: '8px',
-                            padding: '10px 14px'
+                            padding: '8px 12px'
                           }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                               <span className="agent-tag" style={{ fontSize: '0.78rem' }}>{step.agent}</span>
                               <span style={{ fontSize: '0.75rem', color: '#34d399' }}>✓ {step.status}</span>
                             </div>
-                            <div style={{ fontSize: '0.82rem', fontWeight: 500, color: '#e2e8f0', marginTop: '4px' }}>
+                            <div style={{ fontSize: '0.8rem', fontWeight: 500, color: '#e2e8f0', marginTop: '4px' }}>
                               Action: <code>{step.action}</code>
                             </div>
                           </div>
@@ -929,133 +1373,14 @@ export default function App() {
 
                     {/* Generated Artifacts Visual Display */}
                     {selectedTask.artifacts && Object.keys(selectedTask.artifacts).length > 0 && (
-                      <div style={{ marginTop: '14px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                        <span style={{ color: '#64748b', fontSize: '0.8rem', display: 'block' }}>Generated Artifacts:</span>
-
-                        {/* INVOICE CARD */}
-                        {selectedTask.artifacts.invoice_draft && (
-                          <div style={{
-                            background: 'rgba(15, 23, 42, 0.8)',
-                            border: '1px solid rgba(99, 102, 241, 0.3)',
-                            borderRadius: '8px',
-                            padding: '12px',
-                          }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
-                              <span style={{ fontWeight: 600, color: '#a5b4fc', fontSize: '0.86rem' }}>💵 Invoice Draft</span>
-                              <span className="type-pill invoice">{selectedTask.artifacts.invoice_draft.invoice_number}</span>
-                            </div>
-                            <div style={{ fontSize: '0.82rem', color: '#cbd5e1' }}>
-                              Client: <strong>{selectedTask.artifacts.invoice_draft.client_name}</strong> | Total: <strong style={{ color: '#34d399' }}>₹{Number(selectedTask.artifacts.invoice_draft.total_amount).toLocaleString('en-IN')}</strong>
-                            </div>
-                          </div>
-                        )}
-
-                        {/* EMAIL CARD */}
-                        {selectedTask.artifacts.comms_draft && (
-                          <div style={{
-                            background: 'rgba(15, 23, 42, 0.8)',
-                            border: '1px solid rgba(16, 185, 129, 0.3)',
-                            borderRadius: '8px',
-                            padding: '12px',
-                          }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
-                              <span style={{ fontWeight: 600, color: '#6ee7b7', fontSize: '0.86rem' }}>✉️ Client Email Draft</span>
-                              <span className="type-pill email">{selectedTask.artifacts.comms_draft.channel || 'EMAIL'}</span>
-                            </div>
-                            <div style={{ fontSize: '0.8rem', color: '#cbd5e1', marginBottom: '4px' }}>
-                              <strong>Subject: </strong>{selectedTask.artifacts.comms_draft.subject}
-                            </div>
-                            <pre style={{
-                              background: 'rgba(0, 0, 0, 0.3)',
-                              padding: '8px',
-                              borderRadius: '6px',
-                              fontSize: '0.78rem',
-                              color: '#94a3b8',
-                              whiteSpace: 'pre-wrap',
-                              margin: 0
-                            }}>
-                              {selectedTask.artifacts.comms_draft.body}
-                            </pre>
-                          </div>
-                        )}
-
-                        {/* PAYROLL CARD */}
-                        {selectedTask.artifacts.payroll_draft && (
-                          <div style={{
-                            background: 'rgba(15, 23, 42, 0.8)',
-                            border: '1px solid rgba(236, 72, 153, 0.3)',
-                            borderRadius: '8px',
-                            padding: '12px',
-                          }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
-                              <span style={{ fontWeight: 600, color: '#f472b6', fontSize: '0.86rem' }}>📋 Payroll Disbursement</span>
-                              <span className="type-pill payroll">{selectedTask.artifacts.payroll_draft.month}</span>
-                            </div>
-                            <div style={{ fontSize: '0.82rem', color: '#cbd5e1', marginBottom: '6px' }}>
-                              Headcount: <strong>{selectedTask.artifacts.payroll_draft.employee_count} Employees</strong> | Net Payable: <strong style={{ color: '#f472b6' }}>₹{Number(selectedTask.artifacts.payroll_draft.net_payable).toLocaleString('en-IN')}</strong>
-                            </div>
-                            {selectedTask.artifacts.payroll_draft.department_breakdown && (
-                              <div style={{ fontSize: '0.76rem', color: '#94a3b8', background: 'rgba(0,0,0,0.2)', padding: '6px 8px', borderRadius: '4px' }}>
-                                Departments: {JSON.stringify(selectedTask.artifacts.payroll_draft.department_breakdown)}
-                              </div>
-                            )}
-                          </div>
-                        )}
-
-                        {/* COMPLIANCE CARD */}
-                        {selectedTask.artifacts.compliance_filing && (
-                          <div style={{
-                            background: 'rgba(15, 23, 42, 0.8)',
-                            border: '1px solid rgba(6, 182, 212, 0.3)',
-                            borderRadius: '8px',
-                            padding: '12px',
-                          }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
-                              <span style={{ fontWeight: 600, color: '#67e8f9', fontSize: '0.86rem' }}>🛡️ Compliance Dossier</span>
-                              <span className="type-pill compliance">{selectedTask.artifacts.compliance_filing.form}</span>
-                            </div>
-                            <div style={{ fontSize: '0.8rem', color: '#cbd5e1' }}>
-                              Authority: <strong>{selectedTask.artifacts.compliance_filing.statutory_body}</strong> | Deadline: <strong>{selectedTask.artifacts.compliance_filing.upcoming_deadline}</strong>
-                            </div>
-                          </div>
-                        )}
-
-                        {/* PROJECT CARD */}
-                        {selectedTask.artifacts.project_status && (
-                          <div style={{
-                            background: 'rgba(15, 23, 42, 0.8)',
-                            border: '1px solid rgba(168, 85, 247, 0.3)',
-                            borderRadius: '8px',
-                            padding: '12px',
-                          }}>
-                            <span style={{ fontWeight: 600, color: '#c084fc', fontSize: '0.86rem', display: 'block', marginBottom: '4px' }}>
-                              📁 Project Sync ({selectedTask.artifacts.project_status.platform})
-                            </span>
-                            <p style={{ fontSize: '0.8rem', color: '#cbd5e1', margin: 0 }}>
-                              {selectedTask.artifacts.project_status.highlight}
-                            </p>
-                          </div>
-                        )}
-
-                        {/* ANALYTICS CARD */}
-                        {selectedTask.artifacts.financial_report && (
-                          <div style={{
-                            background: 'rgba(15, 23, 42, 0.8)',
-                            border: '1px solid rgba(234, 179, 8, 0.3)',
-                            borderRadius: '8px',
-                            padding: '12px',
-                          }}>
-                            <span style={{ fontWeight: 600, color: '#fde047', fontSize: '0.86rem', display: 'block', marginBottom: '4px' }}>
-                              📊 P&L Metrics ({selectedTask.artifacts.financial_report.period})
-                            </span>
-                            <div style={{ fontSize: '0.8rem', color: '#cbd5e1' }}>
-                              Revenue: <strong style={{ color: '#34d399' }}>₹{Number(selectedTask.artifacts.financial_report.gross_revenue).toLocaleString('en-IN')}</strong> | Margin: <strong>{selectedTask.artifacts.financial_report.net_operating_margin}</strong>
-                            </div>
-                          </div>
-                        )}
+                      <div style={{ marginTop: '14px' }}>
+                        <div style={{ color: '#a5b4fc', fontSize: '0.84rem', fontWeight: 600, marginBottom: '10px' }}>
+                          📦 Generated Deliverables by Agents:
+                        </div>
+                        {renderDeliverableCard(selectedTask.artifacts)}
 
                         {/* Collapsible Raw JSON Details */}
-                        <details style={{ marginTop: '8px', fontSize: '0.78rem', color: '#64748b' }}>
+                        <details style={{ marginTop: '14px', fontSize: '0.78rem', color: '#64748b' }}>
                           <summary style={{ cursor: 'pointer', userSelect: 'none' }}>View Raw JSON Data</summary>
                           <pre style={{
                             background: 'rgba(0, 0, 0, 0.5)',
@@ -1155,18 +1480,21 @@ export default function App() {
                 <div className="approvals-grid">
                   {displayedApprovals.map((ticket) => {
                     const isEditing = editingTicketId === ticket.id;
+                    const isPackage = ticket.approval_type === 'PROJECT_PACKAGE';
                     const isMVP = ticket.approval_type === 'MVP_PROPOSAL';
                     const isQuotation = ticket.approval_type === 'QUOTATION';
+                    const isSOW = ticket.approval_type === 'PROJECT_SOW';
 
                   return (
-                    <div key={ticket.id} className="approval-card" style={{ gridColumn: (isMVP || isQuotation) ? 'span 2' : 'span 1' }}>
+                    <div key={ticket.id} className="approval-card" style={{ gridColumn: (isPackage || isMVP || isQuotation) ? 'span 2' : 'span 1' }}>
                       <div>
                         <div className="approval-card-top">
                           <div>
                             <div className="approval-title">{ticket.title}</div>
-                            <span style={{ fontSize: '0.78rem', color: '#64748b' }}>Ticket ID: {ticket.id} | Agent: {ticket.agent_name}</span>
+                            <span style={{ fontSize: '0.78rem', color: '#64748b' }}>Ticket ID: {ticket.id} | Coordinator: {ticket.agent_name}</span>
                           </div>
                           <span className={`type-pill ${
+                            ticket.approval_type === 'PROJECT_PACKAGE' ? 'mvp' :
                             ticket.approval_type === 'INVOICE' ? 'invoice' :
                             ticket.approval_type === 'CLIENT_EMAIL' ? 'email' :
                             ticket.approval_type === 'MVP_PROPOSAL' ? 'mvp' :
@@ -1231,88 +1559,36 @@ export default function App() {
                           </div>
                         ) : (
                           <>
+                            {/* Rich Project Package View (All-In-One Dossier) */}
+                            {isPackage && ticket.payload && (
+                              <div style={{ marginBottom: '14px' }}>
+                                {renderDeliverableCard(ticket.payload)}
+                              </div>
+                            )}
+
                             {/* Rich MVP Preview */}
                             {isMVP && ticket.payload && (
-                              <div style={{
-                                background: 'rgba(0, 0, 0, 0.35)',
-                                border: '1px solid rgba(139, 92, 246, 0.25)',
-                                borderRadius: '8px',
-                                padding: '14px',
-                                marginBottom: '16px'
-                              }}>
-                                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px', fontSize: '0.85rem' }}>
-                                  <span><strong>Client:</strong> {ticket.payload.client_name} ({ticket.payload.contact_email})</span>
-                                  <span style={{ color: '#a78bfa', fontWeight: 600 }}>⚡ {ticket.payload.timeline_weeks} Weeks Delivery</span>
-                                </div>
-                                <p style={{ fontSize: '0.82rem', color: '#cbd5e1', marginBottom: '10px' }}>
-                                  {ticket.payload.summary}
-                                </p>
-                                
-                                {ticket.payload.p0_features && (
-                                  <div style={{ marginBottom: '10px' }}>
-                                    <div style={{ fontSize: '0.78rem', color: '#a78bfa', fontWeight: 600, textTransform: 'uppercase', marginBottom: '4px' }}>
-                                      P0 MVP Modules:
-                                    </div>
-                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                                      {ticket.payload.p0_features.map((f, i) => (
-                                        <div key={i} style={{ fontSize: '0.8rem', color: '#e2e8f0', display: 'flex', justifyContent: 'space-between' }}>
-                                          <span>• <strong>{f.feature}:</strong> {f.description}</span>
-                                          <span style={{ color: '#818cf8', fontWeight: 600, marginLeft: '8px' }}>{f.effort_days}d</span>
-                                        </div>
-                                      ))}
-                                    </div>
-                                  </div>
-                                )}
-
-                                {ticket.payload.draft_email && (
-                                  <div style={{ marginTop: '8px', background: 'rgba(15, 23, 42, 0.6)', padding: '10px', borderRadius: '6px', fontSize: '0.8rem' }}>
-                                    <div style={{ color: '#6ee7b7', fontWeight: 600, marginBottom: '4px' }}>Draft Email Subject: {ticket.payload.draft_email.subject}</div>
-                                    <div style={{ color: '#94a3b8', whiteSpace: 'pre-wrap', maxHeight: '100px', overflowY: 'auto' }}>
-                                      {ticket.payload.draft_email.body}
-                                    </div>
-                                  </div>
-                                )}
+                              <div style={{ marginBottom: '14px' }}>
+                                {renderDeliverableCard({ mvp_proposal: ticket.payload })}
                               </div>
                             )}
 
                             {/* Rich Quotation Preview */}
                             {isQuotation && ticket.payload && (
-                              <div style={{
-                                background: 'rgba(0, 0, 0, 0.35)',
-                                border: '1px solid rgba(16, 185, 129, 0.25)',
-                                borderRadius: '8px',
-                                padding: '14px',
-                                marginBottom: '16px'
-                              }}>
-                                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '10px' }}>
-                                  <span style={{ fontSize: '0.85rem' }}><strong>Quote #:</strong> {ticket.payload.quotation_number}</span>
-                                  <span style={{ fontSize: '1.05rem', fontWeight: 700, color: '#34d399' }}>
-                                    Total: ₹{Number(ticket.payload.grand_total || 0).toLocaleString('en-IN')}
-                                  </span>
-                                </div>
+                              <div style={{ marginBottom: '14px' }}>
+                                {renderDeliverableCard({ quotation: ticket.payload })}
+                              </div>
+                            )}
 
-                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '8px', fontSize: '0.78rem', marginBottom: '10px', color: '#cbd5e1' }}>
-                                  <div>Dev Subtotal: <strong>₹{Number(ticket.payload.dev_subtotal || 0).toLocaleString('en-IN')}</strong></div>
-                                  <div>Contingency: <strong>₹{Number(ticket.payload.contingency_amount || 0).toLocaleString('en-IN')}</strong></div>
-                                  <div>Cloud Infra: <strong>₹{Number(ticket.payload.cloud_infra_allowance || 0).toLocaleString('en-IN')}</strong></div>
-                                  <div>GST (18%): <strong>₹{Number(ticket.payload.gst_amount || 0).toLocaleString('en-IN')}</strong></div>
-                                </div>
-
-                                {ticket.payload.milestones && (
-                                  <div style={{ background: 'rgba(15, 23, 42, 0.6)', padding: '8px 12px', borderRadius: '6px', fontSize: '0.78rem' }}>
-                                    <span style={{ color: '#94a3b8', fontWeight: 600 }}>Payment Terms: </span>
-                                    {ticket.payload.milestones.map((m, idx) => (
-                                      <span key={idx} style={{ marginRight: '12px' }}>
-                                        {m.phase ? m.phase.split(':')[0] : `Phase ${idx+1}`} ({m.percentage}%): <strong style={{ color: '#6ee7b7' }}>₹{Number(m.amount).toLocaleString('en-IN')}</strong>
-                                      </span>
-                                    ))}
-                                  </div>
-                                )}
+                            {/* Rich SOW Preview */}
+                            {isSOW && ticket.payload && (
+                              <div style={{ marginBottom: '14px' }}>
+                                {renderDeliverableCard({ project_sow: ticket.payload })}
                               </div>
                             )}
 
                             {/* Standard Preview for other types */}
-                            {!isMVP && !isQuotation && (
+                            {!isPackage && !isMVP && !isQuotation && !isSOW && (
                               <div className="approval-payload-preview">
                                 {JSON.stringify(ticket.payload, null, 2)}
                               </div>
@@ -1394,110 +1670,54 @@ export default function App() {
         );
       })()}
 
-
-        {/* AGENT FLEET GRID (Visible on Fleet & Overview) */}
-        {(activeTab === 'overview' || activeTab === 'fleet') && (
+        {/* AGENT FLEET SPEC GRID (Visible on Fleet tab) */}
+        {activeTab === 'fleet' && (
           <div>
             <div className="section-header">
-              <h3>Specialized Worker Agent Fleet</h3>
+              <h3>Specialized Worker Agent Fleet Specifications</h3>
             </div>
 
             <div className="agents-grid">
-              <div className="agent-status-card">
-                <div className="agent-card-header">
-                  <div className="agent-name">Comms Agent</div>
-                  <span className="type-pill email">Active</span>
-                </div>
-                <p style={{ fontSize: '0.8rem', color: '#94a3b8' }}>
-                  Drafts client emails, qualifies leads, manages communication logs.
-                </p>
-                <div className="agent-tools">
-                  <span className="tool-tag">Gmail API</span>
-                  <span className="tool-tag">WhatsApp Cloud</span>
-                  <span className="tool-tag">Zoho CRM</span>
-                </div>
-              </div>
-
-              <div className="agent-status-card">
-                <div className="agent-card-header">
-                  <div className="agent-name">Finance Agent</div>
-                  <span className="type-pill invoice">Active</span>
-                </div>
-                <p style={{ fontSize: '0.8rem', color: '#94a3b8' }}>
-                  Drafts Zoho invoices, calculates 18% GST, categorizes business expenses.
-                </p>
-                <div className="agent-tools">
-                  <span className="tool-tag">Zoho Books</span>
-                  <span className="tool-tag">GST Engine</span>
-                  <span className="tool-tag">Read-Only Banking</span>
-                </div>
-              </div>
-
-              <div className="agent-status-card">
-                <div className="agent-card-header">
-                  <div className="agent-name">Compliance Agent</div>
-                  <span className="type-pill compliance">Active</span>
-                </div>
-                <p style={{ fontSize: '0.8rem', color: '#94a3b8' }}>
-                  Tracks MCA/ROC statutory deadlines, Form 8 & Form 11 filings.
-                </p>
-                <div className="agent-tools">
-                  <span className="tool-tag">Pinecone RAG</span>
-                  <span className="tool-tag">MCA Calendar</span>
-                  <span className="tool-tag">Partner Alerts</span>
-                </div>
-              </div>
-
-              <div className="agent-status-card">
-                <div className="agent-card-header">
-                  <div className="agent-name">Project Agent</div>
-                  <span className="type-pill email">Active</span>
-                </div>
-                <p style={{ fontSize: '0.8rem', color: '#94a3b8' }}>
-                  Syncs Notion task boards, detects blocked milestones, generates status updates.
-                </p>
-                <div className="agent-tools">
-                  <span className="tool-tag">Notion API</span>
-                  <span className="tool-tag">n8n Webhooks</span>
-                </div>
-              </div>
-
-              <div className="agent-status-card">
-                <div className="agent-card-header">
-                  <div className="agent-name">HR Agent</div>
-                  <span className="type-pill payroll">Active</span>
-                </div>
-                <p style={{ fontSize: '0.8rem', color: '#94a3b8' }}>
-                  Tracks employee leaves, coordinates onboarding checklists, drafts monthly payroll.
-                </p>
-                <div className="agent-tools">
-                  <span className="tool-tag">Leave Tracker</span>
-                  <span className="tool-tag">Draft Payroll</span>
-                </div>
-              </div>
-
-              <div className="agent-status-card">
-                <div className="agent-card-header">
-                  <div className="agent-name">Analytics Agent</div>
-                  <span className="type-pill invoice">Active</span>
-                </div>
-                <p style={{ fontSize: '0.8rem', color: '#94a3b8' }}>
-                  Compiles monthly P&L summaries, cash flow forecasts, executive dashboards.
-                </p>
-                <div className="agent-tools">
-                  <span className="tool-tag">P&L Generator</span>
-                  <span className="tool-tag">Mongo Aggregation</span>
-                </div>
-              </div>
+              {FLEET_AGENTS.map((agent) => {
+                const AgentIcon = agent.icon;
+                return (
+                  <div key={agent.id} className="agent-status-card" style={{ borderTop: `2px solid ${agent.color}` }}>
+                    <div className="agent-card-header">
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <div style={{ width: '28px', height: '28px', borderRadius: '6px', background: agent.gradient, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                          <AgentIcon size={16} color="#fff" />
+                        </div>
+                        <div className="agent-name">{agent.name}</div>
+                      </div>
+                      <span className="type-pill" style={{ background: `${agent.color}22`, color: agent.color }}>
+                        Active
+                      </span>
+                    </div>
+                    <p style={{ fontSize: '0.8rem', color: '#94a3b8', margin: '4px 0' }}>
+                      {agent.description}
+                    </p>
+                    <div className="agent-tools">
+                      {agent.tools.map((t, idx) => (
+                        <span key={idx} className="tool-tag">{t}</span>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
         )}
 
-        {/* AUDIT LOG TABLE (Visible on Audit & Overview) */}
+        {/* AUDIT LOG TABLE WITH INTERACTIVE DELIVERABLE INSPECTOR */}
         {(activeTab === 'overview' || activeTab === 'audit') && (
           <div>
-            <div className="section-header">
-              <h3>Immutable Audit Trail (MongoDB Atlas + Kafka Stream)</h3>
+            <div className="section-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div>
+                <h3>Immutable Audit Trail (MongoDB Atlas + Kafka Stream)</h3>
+                <p style={{ fontSize: '0.82rem', color: '#64748b', margin: '2px 0 0' }}>
+                  Click on any row or click <strong>"Inspect Work"</strong> to view the exact deliverables, prompt context, and calculations produced by each agent.
+                </p>
+              </div>
             </div>
 
             <div className="audit-table-wrap">
@@ -1509,29 +1729,226 @@ export default function App() {
                     <th>Type</th>
                     <th>Action</th>
                     <th>Status</th>
+                    <th>Exact Deliverable</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {auditLogs.map((log, idx) => (
-                    <tr key={idx}>
-                      <td style={{ color: '#64748b', fontSize: '0.78rem' }}>
-                        {new Date(log.timestamp).toLocaleTimeString()}
-                      </td>
-                      <td style={{ fontWeight: 600 }}>{log.agent_name || log.actor_id}</td>
-                      <td>
-                        <span className="type-pill" style={{
-                          background: log.actor_type === 'AGENT' ? 'rgba(99, 102, 241, 0.15)' : 'rgba(16, 185, 129, 0.15)',
-                          color: log.actor_type === 'AGENT' ? '#818cf8' : '#34d399'
-                        }}>
-                          {log.actor_type}
-                        </span>
-                      </td>
-                      <td><code>{log.action}</code></td>
-                      <td><span className="status-badge-success">{log.status}</span></td>
-                    </tr>
-                  ))}
+                  {auditLogs.map((log, idx) => {
+                    const isExpanded = expandedAuditIdx === idx;
+                    const hasDeliverables = Boolean(log.details && (log.details.output || log.details.input || log.details.payload));
+
+                    return (
+                      <React.Fragment key={idx}>
+                        <tr
+                          onClick={() => setExpandedAuditIdx(isExpanded ? null : idx)}
+                          style={{
+                            cursor: 'pointer',
+                            background: isExpanded ? 'rgba(99, 102, 241, 0.12)' : undefined,
+                            transition: 'background 0.15s ease'
+                          }}
+                        >
+                          <td style={{ color: '#64748b', fontSize: '0.78rem' }}>
+                            {new Date(log.timestamp).toLocaleTimeString()}
+                          </td>
+                          <td style={{ fontWeight: 600 }}>{log.agent_name || log.actor_id}</td>
+                          <td>
+                            <span className="type-pill" style={{
+                              background: log.actor_type === 'AGENT' ? 'rgba(99, 102, 241, 0.15)' : 'rgba(16, 185, 129, 0.15)',
+                              color: log.actor_type === 'AGENT' ? '#818cf8' : '#34d399'
+                            }}>
+                              {log.actor_type}
+                            </span>
+                          </td>
+                          <td><code>{log.action}</code></td>
+                          <td><span className="status-badge-success">{log.status}</span></td>
+                          <td>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setSelectedAuditLog(log);
+                                }}
+                                style={{
+                                  background: 'rgba(99, 102, 241, 0.18)',
+                                  border: '1px solid rgba(99, 102, 241, 0.4)',
+                                  color: '#c7d2fe',
+                                  borderRadius: '6px',
+                                  padding: '4px 10px',
+                                  fontSize: '0.76rem',
+                                  cursor: 'pointer',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '5px',
+                                  fontWeight: 500
+                                }}
+                              >
+                                <Eye size={13} />
+                                <span>Inspect Work</span>
+                              </button>
+                              <span style={{ color: '#64748b' }}>
+                                {isExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                              </span>
+                            </div>
+                          </td>
+                        </tr>
+
+                        {/* Expandable Inline Deliverables View */}
+                        {isExpanded && (
+                          <tr>
+                            <td colSpan={6} style={{
+                              padding: '16px 20px',
+                              background: 'rgba(10, 15, 29, 0.95)',
+                              borderLeft: '3px solid #6366f1',
+                              borderBottom: '1px solid rgba(99, 102, 241, 0.25)'
+                            }}>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                                <span style={{ fontSize: '0.85rem', fontWeight: 600, color: '#a5b4fc', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                  <Sparkles size={16} /> Deliverables generated by {log.agent_name || log.actor_id}:
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedAuditLog(log)}
+                                  className="btn-secondary"
+                                  style={{ padding: '4px 10px', fontSize: '0.76rem', display: 'flex', alignItems: 'center', gap: '5px' }}
+                                >
+                                  <ExternalLink size={12} /> Open Full Inspector Modal
+                                </button>
+                              </div>
+
+                              {hasDeliverables ? (
+                                renderDeliverableCard(log)
+                              ) : (
+                                <p style={{ color: '#64748b', fontSize: '0.8rem', margin: 0 }}>No structured deliverable data available for this step.</p>
+                              )}
+
+                              {/* Collapsible Raw JSON Data */}
+                              <details style={{ marginTop: '12px', fontSize: '0.78rem', color: '#64748b' }}>
+                                <summary style={{ cursor: 'pointer', userSelect: 'none' }}>View Raw Log Details JSON</summary>
+                                <pre style={{
+                                  background: 'rgba(0, 0, 0, 0.6)',
+                                  padding: '12px',
+                                  borderRadius: '6px',
+                                  color: '#38bdf8',
+                                  overflowX: 'auto',
+                                  maxHeight: '180px',
+                                  marginTop: '6px'
+                                }}>
+                                  {JSON.stringify(log.details, null, 2)}
+                                </pre>
+                              </details>
+                            </td>
+                          </tr>
+                        )}
+                      </React.Fragment>
+                    );
+                  })}
                 </tbody>
               </table>
+            </div>
+          </div>
+        )}
+
+        {/* USERS & STAFF MANAGEMENT TAB (OWNER ONLY) */}
+        {activeTab === 'users' && currentUser?.role === 'OWNER' && (
+          <UsersAdminView apiBase={API_BASE} authToken={authToken} />
+        )}
+
+        {/* INBOUND CONNECTORS TAB (GMAIL, FORMS, SHEETS) */}
+        {activeTab === 'connectors' && (
+          <ConnectorsAdminView apiBase={API_BASE} authToken={authToken} />
+        )}
+
+        {/* DEDICATED AUDIT DELIVERABLE INSPECTOR MODAL */}
+        {selectedAuditLog && (
+          <div style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(0, 0, 0, 0.75)',
+            backdropFilter: 'blur(4px)',
+            zIndex: 100,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '20px'
+          }}>
+            <div style={{
+              background: '#0e1422',
+              border: '1px solid rgba(99, 102, 241, 0.4)',
+              borderRadius: '14px',
+              width: '100%',
+              maxWidth: '850px',
+              maxHeight: '90vh',
+              overflowY: 'auto',
+              boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.8)',
+              padding: '24px',
+              position: 'relative'
+            }}>
+              {/* Modal Header */}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '16px', marginBottom: '20px' }}>
+                <div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                    <h3 style={{ margin: 0, fontSize: '1.2rem', color: '#f8fafc', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <Eye size={20} color="#818cf8" />
+                      Deliverable Inspector: {selectedAuditLog.agent_name || selectedAuditLog.actor_id}
+                    </h3>
+                    <span className="type-pill" style={{
+                      background: selectedAuditLog.actor_type === 'AGENT' ? 'rgba(99, 102, 241, 0.2)' : 'rgba(16, 185, 129, 0.2)',
+                      color: selectedAuditLog.actor_type === 'AGENT' ? '#818cf8' : '#34d399'
+                    }}>
+                      {selectedAuditLog.actor_type}
+                    </span>
+                  </div>
+                  <p style={{ margin: '6px 0 0', fontSize: '0.82rem', color: '#94a3b8' }}>
+                    Action: <code>{selectedAuditLog.action}</code> • Recorded at {new Date(selectedAuditLog.timestamp).toLocaleString()}
+                  </p>
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <button
+                    className="btn-secondary"
+                    onClick={() => copyToClipboard(selectedAuditLog.details)}
+                    style={{ padding: '6px 12px', fontSize: '0.78rem', display: 'flex', alignItems: 'center', gap: '6px' }}
+                  >
+                    <Copy size={14} />
+                    <span>{copiedNotification ? 'Copied!' : 'Copy JSON'}</span>
+                  </button>
+                  <button
+                    onClick={() => setSelectedAuditLog(null)}
+                    style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer', padding: '4px' }}
+                  >
+                    <X size={20} />
+                  </button>
+                </div>
+              </div>
+
+              {/* Modal Content */}
+              <div>
+                <h4 style={{ fontSize: '0.9rem', color: '#c7d2fe', marginBottom: '12px' }}>
+                  Exact Output & Deliverable Produced:
+                </h4>
+                {renderDeliverableCard(selectedAuditLog)}
+
+                {/* Raw Inspector */}
+                <div style={{ marginTop: '20px', borderTop: '1px solid var(--border-subtle)', paddingTop: '16px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                    <span style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: 600 }}>Raw Log Payload:</span>
+                  </div>
+                  <pre style={{
+                    background: '#070a13',
+                    border: '1px solid rgba(255, 255, 255, 0.08)',
+                    padding: '14px',
+                    borderRadius: '8px',
+                    color: '#38bdf8',
+                    overflowX: 'auto',
+                    maxHeight: '220px',
+                    fontSize: '0.8rem',
+                    margin: 0
+                  }}>
+                    {JSON.stringify(selectedAuditLog.details, null, 2)}
+                  </pre>
+                </div>
+              </div>
             </div>
           </div>
         )}
@@ -1539,4 +1956,3 @@ export default function App() {
     </div>
   );
 }
-

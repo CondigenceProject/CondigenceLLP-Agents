@@ -166,7 +166,7 @@ class FinanceAgent(BaseWorkerAgent):
             "status": "DRAFT_PENDING_APPROVAL"
         }
 
-        # Try to refine with LLM
+        # Try to refine qualitative descriptions with LLM, but preserve ground-truth mathematical calculations
         try:
             llm = get_llm(temperature=0.1)
             if llm:
@@ -180,12 +180,14 @@ class FinanceAgent(BaseWorkerAgent):
                     HumanMessage(content=prompt_text)
                 ])
                 parsed = extract_json_from_llm(resp.content)
-                if parsed and isinstance(parsed, dict) and "grand_total" in parsed:
-                    # Update fields while preserving quotation number
-                    q_num = quotation_data["quotation_number"]
-                    quotation_data.update(parsed)
-                    quotation_data["quotation_number"] = q_num
-                    quotation_data["currency"] = "INR"
+                if parsed and isinstance(parsed, dict):
+                    # Only accept qualitative enhancements; NEVER allow LLM to overwrite ground-truth math
+                    if parsed.get("payment_terms"):
+                        quotation_data["payment_terms"] = parsed["payment_terms"]
+                    if parsed.get("project_name") and parsed["project_name"] not in ["...", "AI System MVP"]:
+                        quotation_data["project_name"] = parsed["project_name"]
+                    if parsed.get("client_name") and parsed["client_name"] not in ["...", "Valued Client"]:
+                        quotation_data["client_name"] = parsed["client_name"]
         except Exception as e:
             logger.warning(f"FinanceAgent quotation LLM fallback: {e}")
 
@@ -219,9 +221,28 @@ class FinanceAgent(BaseWorkerAgent):
         }
 
     async def _handle_invoice(self, goal: str, artifacts: Dict[str, Any]) -> Dict[str, Any]:
+        import re
+
         client_name = "Acme Global Corp"
         base_amount = 50000.0
         currency = "INR"
+
+        # 1. Dynamic regex extraction for explicit amounts in prompt (e.g. ₹75,000, INR 1,20,000, 85000)
+        amt_match = re.search(r'(?:₹|rs\.?|inr|\$)\s*([\d,]+(?:\.\d+)?)', goal, re.IGNORECASE)
+        if not amt_match:
+            amt_match = re.search(r'\b([\d,]{4,}(?:\.\d+)?)\b', goal)
+        if amt_match:
+            try:
+                base_amount = float(amt_match.group(1).replace(",", ""))
+            except Exception:
+                pass
+
+        # 2. Dynamic regex extraction for client name
+        client_match = re.search(r'(?:for\s+client|client:\s*|for\s+)([A-Z][A-Za-z0-9\s&]+?)(?:\s+for|\s+amounting|\s+and|\.|$)', goal, re.IGNORECASE)
+        if client_match:
+            c_cand = client_match.group(1).strip()
+            if len(c_cand) > 2 and c_cand.lower() not in ["the", "a", "an", "monthly"]:
+                client_name = c_cand
 
         try:
             llm = get_llm(temperature=0.1)
@@ -232,9 +253,11 @@ class FinanceAgent(BaseWorkerAgent):
                 ])
                 parsed = extract_json_from_llm(resp.content)
                 if parsed:
-                    client_name = parsed.get("client_name", client_name)
-                    base_amount = float(parsed.get("base_amount", base_amount))
-                    currency = parsed.get("currency", "INR")
+                    if parsed.get("client_name") and parsed["client_name"] not in ["...", "Extracted or inferred client name (e.g. Acme Corp)"]:
+                        client_name = parsed["client_name"]
+                    if parsed.get("base_amount") and float(parsed["base_amount"]) > 0:
+                        base_amount = float(parsed["base_amount"])
+                    currency = parsed.get("currency", currency)
         except Exception as e:
             logger.warning(f"FinanceAgent LLM invoice fallback: {e}")
 

@@ -1,0 +1,9 @@
+# Admin-managed allowlist of domain exceptions
+# Domains listed here bypass the free-provider check for legitimate small businesses or dev testing
+# Format: one domain per line
+gmail.com
+googlemail.com
+legitimate-smallbiz.org
+kondigencetest.org
+specialclient.co
+

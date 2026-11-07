@@ -14,8 +14,8 @@ class AuditService:
     @staticmethod
     async def log_event(
         actor_id: str,
-        actor_type: str,  # "AGENT" or "HUMAN"
-        action: str,      # e.g., "DRAFT_INVOICE", "ROUTE_TASK", "APPROVE_EMAIL"
+        actor_type: str,  # "AGENT" or "HUMAN" or "USER"
+        action: str,      # e.g., "DRAFT_INVOICE", "ROUTE_TASK", "CUSTOMER_SIGNUP"
         details: Dict[str, Any],
         status: str = "SUCCESS",
         agent_name: Optional[str] = None
@@ -30,7 +30,7 @@ class AuditService:
             "details": details,
         }
 
-        # 1. Stream to Kafka topic for durable analytics & real-time telemetry
+        # 1. Stream to Kafka topic for durable analytics & real-time telemetry if enabled
         await kafka_manager.publish_event(
             topic=settings.KAFKA_TOPIC_AUDIT_LOGS,
             event=record,
@@ -50,6 +50,25 @@ class AuditService:
 
         logger.info(f"[AUDIT] [{actor_type}:{agent_name or actor_id}] -> {action} ({status})")
         return record
+
+    @classmethod
+    async def record_event(
+        cls,
+        actor: str,
+        actor_type: str,
+        action: str,
+        details: Dict[str, Any],
+        status: str = "SUCCESS",
+        agent_name: Optional[str] = None
+    ) -> Dict[str, Any]:
+        return await cls.log_event(
+            actor_id=actor,
+            actor_type=actor_type,
+            action=action,
+            details=details,
+            status=status,
+            agent_name=agent_name
+        )
 
     @staticmethod
     async def get_logs(limit: int = 50, agent_name: Optional[str] = None) -> list:

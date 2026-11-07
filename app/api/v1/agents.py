@@ -6,7 +6,7 @@ from app.models.task import AgentTaskRequest, AgentTaskResponse, TaskStatus, Tas
 from app.models.approval import ApprovalTicket, ApprovalType, ApprovalStatus
 from app.agents.supervisor.orchestrator import agent_orchestrator
 from app.api.v1.approvals import register_approval_ticket
-from app.core.security import get_current_user_optional
+from app.core.security import require_admin_or_owner
 
 logger = logging.getLogger("condigence.api.agents")
 
@@ -19,7 +19,7 @@ _TASKS_DB = {}
 @router.post("/run", response_model=AgentTaskResponse)
 async def run_agent_task(
     req: AgentTaskRequest,
-    current_user: dict = Depends(get_current_user_optional)
+    current_user: dict = Depends(require_admin_or_owner)
 ):
     task_id = str(uuid.uuid4())
     logger.info(f"Triggering multi-agent execution for task {task_id}: '{req.goal}'")
@@ -50,69 +50,126 @@ async def run_agent_task(
     # Stage approvals for all generated sensitive artifacts
     artifacts = final_state.get("artifacts", {})
 
-    if "mvp_proposal" in artifacts:
+    # Check for unified Comprehensive Project Package (MVP + Quotation + SOW + Staffing + Analytics)
+    if "mvp_proposal" in artifacts and "quotation" in artifacts:
         mvp = artifacts["mvp_proposal"]
-        mvp_id = final_state.get("pending_approval_id") or str(uuid.uuid4())[:8]
-        ticket = ApprovalTicket(
-            id=mvp_id,
-            task_id=task_id,
-            agent_name="CommsAgent",
-            approval_type=ApprovalType.MVP_PROPOSAL,
-            title=f"Review MVP Proposal: {mvp.get('project_name', 'Client MVP')}",
-            description=f"Phase 1 MVP Scope ({mvp.get('timeline_weeks', 3)} wks) formulated for {mvp.get('client_name', 'Client')}.",
-            payload=mvp,
-            status=ApprovalStatus.PENDING,
-            required_role="OWNER"
-        )
-        register_approval_ticket(ticket)
-    elif "comms_draft" in artifacts:
-        comms = artifacts["comms_draft"]
-        comms_id = final_state.get("pending_approval_id") or str(uuid.uuid4())[:8]
-        ticket = ApprovalTicket(
-            id=comms_id,
-            task_id=task_id,
-            agent_name="CommsAgent",
-            approval_type=ApprovalType.CLIENT_EMAIL,
-            title=f"Approve Email: {comms.get('subject', 'Client Communication')[:45]}",
-            description=f"Email drafted to {comms.get('recipient', 'client@example.com')}.",
-            payload=comms,
-            status=ApprovalStatus.PENDING,
-            required_role="OWNER"
-        )
-        register_approval_ticket(ticket)
-
-    if "quotation" in artifacts:
         quo = artifacts["quotation"]
-        quo_id = str(uuid.uuid4())[:8]
-        ticket = ApprovalTicket(
-            id=quo_id,
-            task_id=task_id,
-            agent_name="FinanceAgent",
-            approval_type=ApprovalType.QUOTATION,
-            title=f"Authorize Quotation: {quo.get('project_name', 'Client Quotation')}",
-            description=f"Commercial quote of INR {quo.get('grand_total', 0):,.2f} (incl. 18% GST) prepared for {quo.get('client_name')}.",
-            payload=quo,
-            status=ApprovalStatus.PENDING,
-            required_role="OWNER"
-        )
-        register_approval_ticket(ticket)
-    elif "invoice_draft" in artifacts:
-        inv = artifacts["invoice_draft"]
-        inv_id = str(uuid.uuid4())[:8]
-        ticket = ApprovalTicket(
-            id=inv_id,
-            task_id=task_id,
-            agent_name="FinanceAgent",
-            approval_type=ApprovalType.INVOICE,
-            title=f"Authorize Invoice {inv.get('invoice_number')} for {inv.get('client_name', 'Client')}",
-            description=f"Draft invoice of {inv.get('currency', 'INR')} {inv.get('total_amount', 0):,.2f} prepared for {inv.get('client_name')}.",
-            payload=inv,
-            status=ApprovalStatus.PENDING,
-            required_role="OWNER"
-        )
-        register_approval_ticket(ticket)
+        sow = artifacts.get("project_sow", {})
+        staffing = artifacts.get("resource_allocation", {})
+        analytics = artifacts.get("project_analytics", {})
+        comms = artifacts.get("comms_draft", {})
 
-    if "compliance_filing" in artifacts:
+        pkg_id = str(uuid.uuid4())[:8]
+        client_name = mvp.get("client_name") or quo.get("client_name") or "Valued Client"
+        project_name = mvp.get("project_name") or quo.get("project_name") or "AI Solution"
+        grand_total = quo.get("grand_total", 0)
+        margin = analytics.get("gross_margin_percentage", "56%")
+
+        pkg_payload = {
+            "client_name": client_name,
+            "project_name": project_name,
+            "mvp_proposal": mvp,
+            "quotation": quo,
+            "project_sow": sow,
+            "resource_allocation": staffing,
+            "project_analytics": analytics,
+            "comms_draft": comms
+        }
+
+        pkg_ticket = ApprovalTicket(
+            id=pkg_id,
+            task_id=task_id,
+            agent_name="AI_Supervisor",
+            approval_type=ApprovalType.PROJECT_PACKAGE,
+            title=f"Authorize Project Package: {project_name} ({client_name})",
+            description=f"Full proposal package: ₹{grand_total:,.2f} quote, {margin} margin, SOW terms, and staffing readiness.",
+            payload=pkg_payload,
+            status=ApprovalStatus.PENDING,
+            required_role="OWNER"
+        )
+        register_approval_ticket(pkg_ticket)
+
+    else:
+        # Individual ticket fallbacks for single-agent tasks
+        if "mvp_proposal" in artifacts:
+            mvp = artifacts["mvp_proposal"]
+            mvp_id = final_state.get("pending_approval_id") or str(uuid.uuid4())[:8]
+            ticket = ApprovalTicket(
+                id=mvp_id,
+                task_id=task_id,
+                agent_name="CommsAgent",
+                approval_type=ApprovalType.MVP_PROPOSAL,
+                title=f"Review MVP Proposal: {mvp.get('project_name', 'Client MVP')}",
+                description=f"Phase 1 MVP Scope ({mvp.get('timeline_weeks', 3)} wks) formulated for {mvp.get('client_name', 'Client')}.",
+                payload=mvp,
+                status=ApprovalStatus.PENDING,
+                required_role="OWNER"
+            )
+            register_approval_ticket(ticket)
+        elif "comms_draft" in artifacts:
+            comms = artifacts["comms_draft"]
+            comms_id = final_state.get("pending_approval_id") or str(uuid.uuid4())[:8]
+            ticket = ApprovalTicket(
+                id=comms_id,
+                task_id=task_id,
+                agent_name="CommsAgent",
+                approval_type=ApprovalType.CLIENT_EMAIL,
+                title=f"Approve Email: {comms.get('subject', 'Client Communication')[:45]}",
+                description=f"Email drafted to {comms.get('recipient', 'client@example.com')}.",
+                payload=comms,
+                status=ApprovalStatus.PENDING,
+                required_role="OWNER"
+            )
+            register_approval_ticket(ticket)
+
+        if "quotation" in artifacts:
+            quo = artifacts["quotation"]
+            quo_id = str(uuid.uuid4())[:8]
+            ticket = ApprovalTicket(
+                id=quo_id,
+                task_id=task_id,
+                agent_name="FinanceAgent",
+                approval_type=ApprovalType.QUOTATION,
+                title=f"Authorize Quotation: {quo.get('project_name', 'Client Quotation')}",
+                description=f"Commercial quote of INR {quo.get('grand_total', 0):,.2f} (incl. 18% GST) prepared for {quo.get('client_name')}.",
+                payload=quo,
+                status=ApprovalStatus.PENDING,
+                required_role="OWNER"
+            )
+            register_approval_ticket(ticket)
+        elif "invoice_draft" in artifacts:
+            inv = artifacts["invoice_draft"]
+            inv_id = str(uuid.uuid4())[:8]
+            ticket = ApprovalTicket(
+                id=inv_id,
+                task_id=task_id,
+                agent_name="FinanceAgent",
+                approval_type=ApprovalType.INVOICE,
+                title=f"Authorize Invoice {inv.get('invoice_number')} for {inv.get('client_name', 'Client')}",
+                description=f"Draft invoice of {inv.get('currency', 'INR')} {inv.get('total_amount', 0):,.2f} prepared for {inv.get('client_name')}.",
+                payload=inv,
+                status=ApprovalStatus.PENDING,
+                required_role="OWNER"
+            )
+            register_approval_ticket(ticket)
+
+    # Statutory compliance or standalone SOW
+    if "project_sow" in artifacts and "mvp_proposal" not in artifacts:
+        sow = artifacts["project_sow"]
+        sow_id = str(uuid.uuid4())[:8]
+        ticket = ApprovalTicket(
+            id=sow_id,
+            task_id=task_id,
+            agent_name="ComplianceAgent",
+            approval_type=ApprovalType.PROJECT_SOW,
+            title=f"Sign-off Statement of Work: {sow.get('sow_number', 'SOW')}",
+            description=f"SOW contract and IP clauses for {sow.get('client_name', 'Client')}.",
+            payload=sow,
+            status=ApprovalStatus.PENDING,
+            required_role="OWNER"
+        )
+        register_approval_ticket(ticket)
+    elif "compliance_filing" in artifacts and "project_sow" not in artifacts:
         comp = artifacts["compliance_filing"]
         comp_id = str(uuid.uuid4())[:8]
         ticket = ApprovalTicket(
@@ -128,6 +185,7 @@ async def run_agent_task(
         )
         register_approval_ticket(ticket)
 
+    # Payroll
     if "payroll_draft" in artifacts:
         pay = artifacts["payroll_draft"]
         pay_id = str(uuid.uuid4())[:8]
@@ -144,7 +202,6 @@ async def run_agent_task(
         )
         register_approval_ticket(ticket)
 
-
     steps = [
         TaskStep(
             agent=s.get("agent", "Unknown"),
@@ -156,7 +213,18 @@ async def run_agent_task(
         for s in final_state.get("completed_steps", [])
     ]
 
-    task_status = TaskStatus.AWAITING_APPROVAL if final_state.get("requires_approval") else TaskStatus.COMPLETED
+    has_approvals = bool(
+        "mvp_proposal" in artifacts or
+        "quotation" in artifacts or
+        "invoice_draft" in artifacts or
+        "project_sow" in artifacts or
+        "compliance_filing" in artifacts or
+        "payroll_draft" in artifacts or
+        "comms_draft" in artifacts or
+        final_state.get("requires_approval")
+    )
+
+    task_status = TaskStatus.AWAITING_APPROVAL if has_approvals else TaskStatus.COMPLETED
 
     task_resp = AgentTaskResponse(
         task_id=task_id,
@@ -173,13 +241,15 @@ async def run_agent_task(
 
 
 @router.get("/tasks", response_model=List[AgentTaskResponse])
-async def list_tasks():
+async def list_tasks(current_user: dict = Depends(require_admin_or_owner)):
     return sorted(_TASKS_DB.values(), key=lambda x: x.created_at, reverse=True)
 
 
-
 @router.get("/tasks/{task_id}", response_model=AgentTaskResponse)
-async def get_task(task_id: str):
+async def get_task(
+    task_id: str,
+    current_user: dict = Depends(require_admin_or_owner)
+):
     if task_id not in _TASKS_DB:
         raise HTTPException(status_code=404, detail="Task not found")
     return _TASKS_DB[task_id]
