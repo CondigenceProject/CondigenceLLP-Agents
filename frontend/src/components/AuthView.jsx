@@ -87,7 +87,7 @@ export default function AuthView({ apiBase, onLoginSuccess }) {
       });
       const data = await res.json();
       if (res.ok) {
-        onLoginSuccess(data.user, data.access_token);
+        onLoginSuccess(data.user, data.access_token, data.refresh_token);
       } else {
         setErrorMsg(data.detail || 'Invalid email or password.');
       }

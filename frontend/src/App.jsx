@@ -130,25 +130,56 @@ export default function App() {
     }
   });
   const [authToken, setAuthToken] = useState(() => localStorage.getItem('condigence_token') || '');
+  const [refreshToken, setRefreshToken] = useState(() => localStorage.getItem('condigence_refresh_token') || '');
 
-  const handleLoginSuccess = (user, token) => {
+  const handleLoginSuccess = (user, token, refToken = '') => {
     setCurrentUser(user);
     setAuthToken(token);
+    if (refToken) setRefreshToken(refToken);
     localStorage.setItem('condigence_user', JSON.stringify(user));
     localStorage.setItem('condigence_token', token);
+    if (refToken) localStorage.setItem('condigence_refresh_token', refToken);
+  };
+
+  const tryRefreshToken = async () => {
+    const curRefToken = refreshToken || localStorage.getItem('condigence_refresh_token');
+    if (!curRefToken) return null;
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/auth/refresh`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refresh_token: curRefToken })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setAuthToken(data.access_token);
+        localStorage.setItem('condigence_token', data.access_token);
+        if (data.refresh_token) {
+          setRefreshToken(data.refresh_token);
+          localStorage.setItem('condigence_refresh_token', data.refresh_token);
+        }
+        return data.access_token;
+      }
+    } catch (e) {
+      console.error('Failed to auto-refresh session:', e);
+    }
+    return null;
   };
 
   const handleLogout = async () => {
     try {
       await fetch(`${API_BASE}/api/v1/auth/logout`, {
         method: 'POST',
-        headers: authToken ? { 'Authorization': `Bearer ${authToken}` } : {}
+        headers: authToken ? { 'Authorization': `Bearer ${authToken}` } : {},
+        body: JSON.stringify({ refresh_token: refreshToken })
       });
     } catch (e) {}
     setCurrentUser(null);
     setAuthToken('');
+    setRefreshToken('');
     localStorage.removeItem('condigence_user');
     localStorage.removeItem('condigence_token');
+    localStorage.removeItem('condigence_refresh_token');
   };
 
   const [activeTab, setActiveTab] = useState('overview');
@@ -294,21 +325,44 @@ export default function App() {
       if (modifiedPayload) {
         bodyPayload.modified_payload = modifiedPayload;
       }
-      const res = await fetch(`${API_BASE}/api/v1/approvals/${ticketId}/action`, {
+
+      let activeToken = authToken;
+      let res = await fetch(`${API_BASE}/api/v1/approvals/${ticketId}/action`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${authToken}`
+          'Authorization': `Bearer ${activeToken}`
         },
         body: JSON.stringify(bodyPayload)
       });
+
+      // If token expired, try silent auto-refresh once
+      if (res.status === 401) {
+        const refreshedToken = await tryRefreshToken();
+        if (refreshedToken) {
+          activeToken = refreshedToken;
+          res = await fetch(`${API_BASE}/api/v1/approvals/${ticketId}/action`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${activeToken}`
+            },
+            body: JSON.stringify(bodyPayload)
+          });
+        }
+      }
+
       if (res.ok) {
         setActionMsg(`Ticket ${ticketId} was successfully ${action.toLowerCase()}d.`);
         fetchData();
         setTimeout(() => setActionMsg(''), 4000);
       } else {
         const errJson = await res.json().catch(() => ({ detail: res.statusText }));
-        setErrorMsg(`Approval Action Failed (${res.status}): ${errJson.detail || 'Could not update ticket status.'}`);
+        if (res.status === 401) {
+          setErrorMsg('Session expired. Please click Log Out at bottom-left and log back in to approve.');
+        } else {
+          setErrorMsg(`Approval Action Failed (${res.status}): ${errJson.detail || 'Could not update ticket status.'}`);
+        }
       }
     } catch (err) {
       console.error('Approval action error:', err);

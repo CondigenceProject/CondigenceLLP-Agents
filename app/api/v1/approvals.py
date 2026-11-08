@@ -21,6 +21,19 @@ _APPROVAL_TICKETS: Dict[str, ApprovalTicket] = {}
 
 def register_approval_ticket(ticket: ApprovalTicket):
     _APPROVAL_TICKETS[ticket.id] = ticket
+    try:
+        import asyncio
+        db = db_manager.get_database()
+        if db is not None:
+            doc = ticket.model_dump()
+            doc["_id"] = ticket.id
+            try:
+                loop = asyncio.get_running_loop()
+                loop.create_task(db.approvals.replace_one({"_id": ticket.id}, doc, upsert=True))
+            except RuntimeError:
+                pass
+    except Exception as e:
+        logger.warning(f"Failed to async persist approval ticket {ticket.id} to MongoDB: {e}")
 
 
 @router.get("", response_model=List[ApprovalTicket])
@@ -28,6 +41,25 @@ async def list_approvals(
     status_filter: Optional[ApprovalStatus] = None,
     current_user: dict = Depends(require_admin_or_owner)
 ):
+    db = db_manager.get_database()
+    if db is not None:
+        try:
+            query = {}
+            if status_filter:
+                query["status"] = status_filter.value if hasattr(status_filter, "value") else str(status_filter)
+            cursor = db.approvals.find(query).sort("created_at", -1)
+            docs = await cursor.to_list(100)
+            if docs:
+                db_tickets = []
+                for d in docs:
+                    d.pop("_id", None)
+                    t = ApprovalTicket(**d)
+                    _APPROVAL_TICKETS[t.id] = t
+                    db_tickets.append(t)
+                return db_tickets
+        except Exception as e:
+            logger.warning(f"Error fetching approvals from MongoDB: {e}")
+
     tickets = list(_APPROVAL_TICKETS.values())
     if status_filter:
         tickets = [t for t in tickets if t.status == status_filter]
@@ -39,9 +71,19 @@ async def get_approval(
     ticket_id: str,
     current_user: dict = Depends(require_admin_or_owner)
 ):
-    if ticket_id not in _APPROVAL_TICKETS:
-        raise HTTPException(status_code=404, detail="Approval ticket not found")
-    return _APPROVAL_TICKETS[ticket_id]
+    if ticket_id in _APPROVAL_TICKETS:
+        return _APPROVAL_TICKETS[ticket_id]
+
+    db = db_manager.get_database()
+    if db is not None:
+        doc = await db.approvals.find_one({"_id": ticket_id})
+        if doc:
+            doc.pop("_id", None)
+            ticket = ApprovalTicket(**doc)
+            _APPROVAL_TICKETS[ticket.id] = ticket
+            return ticket
+
+    raise HTTPException(status_code=404, detail="Approval ticket not found")
 
 
 @router.post("/{ticket_id}/action", response_model=ApprovalTicket)
@@ -50,10 +92,18 @@ async def handle_approval_action(
     action_req: ApprovalActionRequest,
     current_user: dict = Depends(require_admin_or_owner)
 ):
-    if ticket_id not in _APPROVAL_TICKETS:
-        raise HTTPException(status_code=404, detail="Approval ticket not found")
+    ticket = _APPROVAL_TICKETS.get(ticket_id)
+    if not ticket:
+        db = db_manager.get_database()
+        if db is not None:
+            doc = await db.approvals.find_one({"_id": ticket_id})
+            if doc:
+                doc.pop("_id", None)
+                ticket = ApprovalTicket(**doc)
+                _APPROVAL_TICKETS[ticket.id] = ticket
 
-    ticket = _APPROVAL_TICKETS[ticket_id]
+    if not ticket:
+        raise HTTPException(status_code=404, detail="Approval ticket not found")
     action = action_req.action.upper()
     user_id = current_user.get("username", "admin")
 
@@ -231,5 +281,14 @@ async def handle_approval_action(
 
     else:
         raise HTTPException(status_code=400, detail="Invalid action. Use APPROVE, REJECT, or MODIFY.")
+
+    db = db_manager.get_database()
+    if db is not None:
+        try:
+            doc = ticket.model_dump()
+            doc["_id"] = ticket.id
+            await db.approvals.replace_one({"_id": ticket.id}, doc, upsert=True)
+        except Exception as e:
+            logger.warning(f"Error persisting updated approval ticket {ticket_id} to MongoDB: {e}")
 
     return ticket

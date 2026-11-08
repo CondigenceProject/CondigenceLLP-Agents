@@ -12,8 +12,8 @@ class Settings(BaseSettings):
     HOST: str = "0.0.0.0"
     SECRET_KEY: str = "condigence_super_secret_dev_key_2026_change_in_prod"
     ALGORITHM: str = "HS256"
-    ACCESS_TOKEN_MINUTES: int = 15
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 15
+    ACCESS_TOKEN_MINUTES: int = 1440  # 24 hours for seamless operational sessions
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 1440
     REFRESH_TOKEN_DAYS: int = 14
     BCRYPT_ROUNDS: int = 12
 
