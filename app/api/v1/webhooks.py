@@ -16,9 +16,9 @@ router = APIRouter(prefix="/webhooks", tags=["External Webhooks"])
 
 class GoogleFormPayload(BaseModel):
     name: Optional[str] = "Valued Client"
-    email: EmailStr
+    email: Optional[str] = "client@condigence.com"
     company: Optional[str] = "Client Organization"
-    requirement: str
+    requirement: Optional[str] = "Inbound client inquiry"
     timeline_weeks: Optional[int] = 3
     budget_indicative: Optional[float] = None
     phone: Optional[str] = None
@@ -26,31 +26,59 @@ class GoogleFormPayload(BaseModel):
 
 @router.post("/form")
 @router.post("/google-form")
-async def handle_google_form_submission(payload: GoogleFormPayload, background_tasks: BackgroundTasks):
+async def handle_google_form_submission(request: Request, background_tasks: BackgroundTasks):
     """
     Direct real-time webhook for Google Forms and Google Sheets.
     Triggers automatically whenever an enterprise lead or client fills out the intake form.
-    Immediately dispatches all 6 AI agents to formulate the Phase 1 proposal, quote, SOW, and staffing.
+    Immediately dispatches all 6 AI agents in background to formulate the Phase 1 proposal, quote, SOW, and staffing.
     """
-    logger.info(f"[INBOUND FORM] Received Google Form submission from {payload.email} ({payload.company})")
+    try:
+        raw_data = await request.json()
+    except Exception:
+        raw_data = {}
 
-    # Process in background task or synchronously
-    result = await inbound_service.process_inbound_inquiry(
+    name = str(raw_data.get("name") or "Valued Client").strip()
+    email = str(raw_data.get("email") or raw_data.get("contact_email") or "client@condigence.com").strip()
+    company = str(raw_data.get("company") or "Client Organization").strip()
+    requirement = str(
+        raw_data.get("requirement")
+        or raw_data.get("project_description")
+        or raw_data.get("message")
+        or "Inbound client inquiry"
+    ).strip()
+
+    timeline_val = raw_data.get("timeline_weeks")
+    try:
+        timeline_weeks = int(timeline_val) if timeline_val is not None else 3
+    except (ValueError, TypeError):
+        timeline_weeks = 3
+
+    budget_val = raw_data.get("budget_indicative") or raw_data.get("budget")
+    try:
+        budget_indicative = float(budget_val) if budget_val is not None else None
+    except (ValueError, TypeError):
+        budget_indicative = None
+
+    logger.info(f"[INBOUND FORM] Ingesting Google Form submission from {email} ({company})")
+
+    # Run multi-agent orchestrator in background task so webhook responds in < 100ms
+    background_tasks.add_task(
+        inbound_service.process_inbound_inquiry,
         source="google_form",
-        sender_email=payload.email,
-        sender_name=payload.name,
-        company=payload.company,
-        requirement=payload.requirement,
-        timeline_weeks=payload.timeline_weeks or 3,
-        budget_indicative=payload.budget_indicative,
+        sender_email=email,
+        sender_name=name,
+        company=company,
+        requirement=requirement,
+        timeline_weeks=timeline_weeks,
+        budget_indicative=budget_indicative,
         auto_run_agents=True
     )
 
     return {
         "status": "ACCEPTED",
-        "message": "Form submission ingested. Multi-agent team has initiated proposal formulation.",
-        "intake_id": result.get("intake_id"),
-        "task_id": result.get("task_id")
+        "message": "Form submission ingested. Multi-agent team dispatched in background.",
+        "sender_email": email,
+        "company": company
     }
 
 
