@@ -75,7 +75,7 @@ class AICEOAgent:
             "bot", "app", "integration", "scope", "build"
         ])
         if is_client_lead:
-            plan_steps = ["CommsAgent", "FinanceAgent", "ComplianceAgent", "HRAgent", "AnalyticsAgent"]
+            plan_steps = ["CommsAgent", "FinanceAgent", "ComplianceAgent", "HRAgent", "AnalyticsAgent", "ProjectAgent"]
 
         if not plan_steps:
             if any(w in goal_lower for w in ["invoice", "gst", "bill", "expense", "payment", "p&l", "accounts"]):

@@ -83,6 +83,7 @@ class Settings(BaseSettings):
     GOOGLE_REDIRECT_URI: str = "http://localhost:8000/api/v1/connectors/google/callback"
     WHATSAPP_API_TOKEN: Optional[str] = None
     WHATSAPP_PHONE_NUMBER_ID: Optional[str] = None
+    WHATSAPP_VERIFY_TOKEN: str = "condigence_wa_verify_2026"
 
     # n8n Automation Engine
     N8N_WEBHOOK_URL: str = "http://localhost:5678/webhook/"

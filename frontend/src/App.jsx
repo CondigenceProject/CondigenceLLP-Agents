@@ -115,6 +115,17 @@ const FLEET_AGENTS = [
     icon: TrendingUp,
     tools: ['Unit Economics', 'Breakeven Engine', 'Gross Margin Model', 'P&L Analytics'],
     description: 'Computes direct delivery wage costs, breakeven milestones, and confirms 55%+ gross margins for commercial viability.'
+  },
+  {
+    id: 'ProjectAgent',
+    name: 'Project Agent',
+    role: 'Sprint & Delivery Ops',
+    tag: 'INITIALIZE_PROJECT_ROADMAP',
+    color: '#38bdf8',
+    gradient: 'linear-gradient(135deg, #0284c7, #0369a1)',
+    icon: FolderKanban,
+    tools: ['Sprint Scheduler', 'Notion Kanban Sync', 'WBS Engine', 'Milestone Guard'],
+    description: 'Translates approved scopes into 3-milestone delivery sprints, engineering WBS tasks, and manages delivery.'
   }
 ];
 
@@ -208,6 +219,9 @@ export default function App() {
   const [expandedAuditIdx, setExpandedAuditIdx] = useState(null);
   const [copiedNotification, setCopiedNotification] = useState(false);
   const [selectedFleetAgent, setSelectedFleetAgent] = useState(null);
+  const [domainReports, setDomainReports] = useState({});
+  const [systemAlerts, setSystemAlerts] = useState([]);
+  const [selectedDomainAgent, setSelectedDomainAgent] = useState(null);
 
   // Kinetic Simulation Loop during task execution
   useEffect(() => {
@@ -254,6 +268,20 @@ export default function App() {
       if (tRes.ok) {
         const tasks = await tRes.json();
         setTasksHistory(tasks);
+      }
+
+      // 5. Agent Domain Reports
+      const dRes = await fetch(`${API_BASE}/api/v1/agents/domain-reports`, { headers: authHeader });
+      if (dRes.ok) {
+        const dData = await dRes.json();
+        setDomainReports(dData.reports || {});
+      }
+
+      // 6. 24/7 Watchdog Alerts
+      const alRes = await fetch(`${API_BASE}/api/v1/agents/alerts`, { headers: authHeader });
+      if (alRes.ok) {
+        const alData = await alRes.json();
+        setSystemAlerts(alData.alerts || []);
       }
     } catch (e) {
       console.error('Error fetching dashboard data:', e);
@@ -1019,6 +1047,36 @@ export default function App() {
           </div>
         )}
 
+        {/* 24/7 WATCHDOG ALERTS BANNER */}
+        {systemAlerts.length > 0 && (
+          <div style={{
+            background: 'rgba(59, 130, 246, 0.1)',
+            border: '1px solid rgba(59, 130, 246, 0.3)',
+            borderRadius: '10px',
+            padding: '12px 18px',
+            marginBottom: '20px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '12px'
+          }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <Zap size={18} color="#60a5fa" />
+              <div>
+                <strong style={{ color: '#93c5fd', fontSize: '0.88rem' }}>24/7 Watchdog Active: </strong>
+                <span style={{ color: '#cbd5e1', fontSize: '0.84rem' }}>{systemAlerts[0]?.message}</span>
+              </div>
+            </div>
+            <button
+              className="btn-secondary"
+              onClick={() => setActiveTab('approvals')}
+              style={{ fontSize: '0.78rem', padding: '5px 12px', whiteSpace: 'nowrap' }}
+            >
+              Resolve in HITL Queue
+            </button>
+          </div>
+        )}
+
         {/* METRICS ROW */}
         <div className="metrics-grid">
           <div className="metric-card amber">
@@ -1069,6 +1127,14 @@ export default function App() {
 
               <div style={{ display: 'flex', gap: '8px' }}>
                 <button
+                  className="btn-primary"
+                  onClick={() => setSelectedDomainAgent(selectedDomainAgent ? null : 'AI_CEO')}
+                  style={{ padding: '6px 12px', fontSize: '0.78rem', display: 'flex', alignItems: 'center', gap: '6px' }}
+                >
+                  <FileText size={14} />
+                  <span>Agent Domain Reports</span>
+                </button>
+                <button
                   className="btn-secondary"
                   onClick={() => setSelectedFleetAgent(selectedFleetAgent ? null : FLEET_AGENTS[0])}
                   style={{ padding: '6px 12px', fontSize: '0.78rem', display: 'flex', alignItems: 'center', gap: '6px' }}
@@ -1077,6 +1143,56 @@ export default function App() {
                   <span>{selectedFleetAgent ? 'Hide Spec Panel' : 'Inspect Agent Specs'}</span>
                 </button>
               </div>
+            </div>
+
+            {/* VISUAL WORKFLOW PIPELINE PRESENTATION */}
+            <div style={{
+              background: 'rgba(15, 23, 42, 0.75)',
+              borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
+              padding: '12px 18px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '6px',
+              overflowX: 'auto'
+            }}>
+              {[
+                { step: '1. Inbound', name: 'Forms / WhatsApp / Gmail', icon: Mail, color: '#38bdf8' },
+                { step: '2. Triage', name: 'AI CEO Router', icon: Sparkles, color: '#818cf8', agentKey: 'AI_CEO' },
+                { step: '3. Scope', name: 'Comms Agent', icon: Mail, color: '#c084fc', agentKey: 'CommsAgent' },
+                { step: '4. Commercial', name: 'Finance Agent (18% GST)', icon: DollarSign, color: '#34d399', agentKey: 'FinanceAgent' },
+                { step: '5. Legal', name: 'Compliance Agent (SOW)', icon: Scale, color: '#22d3ee', agentKey: 'ComplianceAgent' },
+                { step: '6. Staffing', name: 'HR Agent', icon: Users, color: '#f472b6', agentKey: 'HRAgent' },
+                { step: '7. Margins', name: 'Analytics Agent (57%)', icon: TrendingUp, color: '#fbbf24', agentKey: 'AnalyticsAgent' },
+                { step: '8. Gate', name: 'HITL / CEO Sign-off', icon: ShieldCheck, color: '#f59e0b' },
+                { step: '9. Delivery', name: 'Project Agent (Notion)', icon: FolderKanban, color: '#38bdf8', agentKey: 'ProjectAgent' },
+              ].map((node, idx, arr) => (
+                <React.Fragment key={idx}>
+                  <div
+                    onClick={() => node.agentKey && setSelectedDomainAgent(node.agentKey)}
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      padding: '8px 10px',
+                      background: 'rgba(30, 41, 59, 0.7)',
+                      border: `1px solid ${node.color}40`,
+                      borderRadius: '8px',
+                      cursor: node.agentKey ? 'pointer' : 'default',
+                      minWidth: '105px',
+                      textAlign: 'center',
+                      transition: 'all 0.2s ease'
+                    }}
+                    title={node.agentKey ? `Click to view ${node.name} Domain Report` : ''}
+                  >
+                    <span style={{ fontSize: '0.64rem', color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.5px' }}>{node.step}</span>
+                    <strong style={{ fontSize: '0.74rem', color: node.color, marginTop: '2px', whiteSpace: 'nowrap' }}>{node.name}</strong>
+                  </div>
+                  {idx < arr.length - 1 && (
+                    <ChevronRight size={13} color="#64748b" style={{ flexShrink: 0 }} />
+                  )}
+                </React.Fragment>
+              ))}
             </div>
 
             <div className="war-room-canvas">
@@ -1662,6 +1778,25 @@ export default function App() {
                             </button>
                             <button
                               style={{
+                                background: 'linear-gradient(135deg, #6366f1, #4f46e5)',
+                                border: '1px solid rgba(99,102,241,0.4)',
+                                color: '#ffffff',
+                                borderRadius: '8px',
+                                padding: '8px 14px',
+                                fontSize: '0.84rem',
+                                fontWeight: '600',
+                                cursor: 'pointer',
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: '6px'
+                              }}
+                              onClick={() => handleApprovalAction(ticket.id, 'DELEGATE_CEO')}
+                              title="Request AI CEO to auto-evaluate and sign off under L2 Policy so operations never halt"
+                            >
+                              <Sparkles size={15} /> Delegate to AI CEO
+                            </button>
+                            <button
+                              style={{
                                 background: '#334155',
                                 border: '1px solid rgba(255,255,255,0.1)',
                                 color: '#cbd5e1',
@@ -2003,6 +2138,118 @@ export default function App() {
                   </pre>
                 </div>
               </div>
+            </div>
+          </div>
+        )}
+
+        {/* AGENT DOMAIN OPERATIONS REPORT MODAL (DONE VS PENDING) */}
+        {selectedDomainAgent && (
+          <div style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(0, 0, 0, 0.75)',
+            backdropFilter: 'blur(5px)',
+            zIndex: 110,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '20px'
+          }} onClick={() => setSelectedDomainAgent(null)}>
+            <div style={{
+              background: '#0e1422',
+              border: '1px solid rgba(129, 140, 248, 0.35)',
+              borderRadius: '14px',
+              width: '100%',
+              maxWidth: '850px',
+              maxHeight: '88vh',
+              overflowY: 'auto',
+              boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.85)',
+              padding: '24px',
+              position: 'relative'
+            }} onClick={e => e.stopPropagation()}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', borderBottom: '1px solid rgba(255,255,255,0.08)', paddingBottom: '16px', marginBottom: '18px' }}>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: '1.25rem', color: '#f8fafc', display: 'flex', alignItems: 'center', gap: '10px' }}>
+                    <FileText size={22} color="#818cf8" />
+                    <span>Agent Domain Operations Report</span>
+                  </h3>
+                  <p style={{ margin: '4px 0 0', fontSize: '0.82rem', color: '#94a3b8' }}>
+                    Real-time operational audit: Verified What's Done vs What's Yet To Be Done across the autonomous fleet.
+                  </p>
+                </div>
+                <button
+                  onClick={() => setSelectedDomainAgent(null)}
+                  style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer', padding: '4px' }}
+                >
+                  <X size={20} />
+                </button>
+              </div>
+
+              {/* Agent Filter Tabs */}
+              <div style={{ display: 'flex', gap: '8px', marginBottom: '18px', overflowX: 'auto', paddingBottom: '4px' }}>
+                {['AI_CEO', 'CommsAgent', 'FinanceAgent', 'ComplianceAgent', 'HRAgent', 'AnalyticsAgent', 'ProjectAgent'].map(k => (
+                  <button
+                    key={k}
+                    onClick={() => setSelectedDomainAgent(k)}
+                    style={{
+                      background: selectedDomainAgent === k ? 'rgba(99, 102, 241, 0.25)' : 'rgba(30, 41, 59, 0.5)',
+                      border: selectedDomainAgent === k ? '1px solid #818cf8' : '1px solid rgba(255, 255, 255, 0.08)',
+                      color: selectedDomainAgent === k ? '#c7d2fe' : '#94a3b8',
+                      borderRadius: '8px',
+                      padding: '6px 12px',
+                      fontSize: '0.78rem',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                      whiteSpace: 'nowrap'
+                    }}
+                  >
+                    {k}
+                  </button>
+                ))}
+              </div>
+
+              {/* Selected Agent Report Details */}
+              {domainReports[selectedDomainAgent] ? (
+                <div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'rgba(30, 41, 59, 0.6)', padding: '14px 18px', borderRadius: '10px', marginBottom: '16px', border: '1px solid rgba(255,255,255,0.06)' }}>
+                    <div>
+                      <h4 style={{ margin: 0, fontSize: '1.05rem', color: '#f8fafc' }}>{domainReports[selectedDomainAgent].name}</h4>
+                      <span style={{ fontSize: '0.82rem', color: '#94a3b8' }}>{domainReports[selectedDomainAgent].role}</span>
+                    </div>
+                    <span className="type-pill" style={{ background: 'rgba(16, 185, 129, 0.2)', color: '#34d399', fontSize: '0.76rem', padding: '4px 10px' }}>
+                      ● {domainReports[selectedDomainAgent].status}
+                    </span>
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+                    {/* What's Done Card */}
+                    <div style={{ background: 'rgba(16, 185, 129, 0.06)', border: '1px solid rgba(16, 185, 129, 0.25)', borderRadius: '10px', padding: '16px' }}>
+                      <h5 style={{ margin: '0 0 12px', fontSize: '0.9rem', color: '#34d399', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <CheckCircle2 size={16} /> What's Done
+                      </h5>
+                      <ul style={{ margin: 0, paddingLeft: '18px', fontSize: '0.82rem', color: '#cbd5e1', lineHeight: '1.6' }}>
+                        {domainReports[selectedDomainAgent].done?.map((d, i) => (
+                          <li key={i}>{d}</li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    {/* What's Yet To Be Done Card */}
+                    <div style={{ background: 'rgba(245, 158, 11, 0.06)', border: '1px solid rgba(245, 158, 11, 0.25)', borderRadius: '10px', padding: '16px' }}>
+                      <h5 style={{ margin: '0 0 12px', fontSize: '0.9rem', color: '#fbbf24', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <Clock size={16} /> What's Yet To Be Done
+                      </h5>
+                      <ul style={{ margin: 0, paddingLeft: '18px', fontSize: '0.82rem', color: '#cbd5e1', lineHeight: '1.6' }}>
+                        {domainReports[selectedDomainAgent].yet_to_be_done?.map((y, i) => (
+                          <li key={i}>{y}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <p style={{ color: '#94a3b8', fontSize: '0.86rem', textAlign: 'center', padding: '20px' }}>Loading domain metrics from database...</p>
+              )}
             </div>
           </div>
         )}

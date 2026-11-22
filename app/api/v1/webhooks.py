@@ -108,10 +108,81 @@ async def gmail_inbound_webhook(payload: Dict[str, Any], background_tasks: Backg
     return {"status": "ACKNOWLEDGED", "source": "gmail"}
 
 
+from fastapi.responses import PlainTextResponse
+
+@router.get("/whatsapp")
+async def verify_whatsapp_webhook(request: Request):
+    """
+    Meta WhatsApp Cloud API Webhook Verification Endpoint.
+    Responds to Meta's hub challenge during webhook configuration in Meta Developer Portal.
+    """
+    params = request.query_params
+    mode = params.get("hub.mode")
+    token = params.get("hub.verify_token")
+    challenge = params.get("hub.challenge")
+
+    # Match against configured or default verify token
+    expected_token = getattr(settings, "WHATSAPP_VERIFY_TOKEN", "condigence_wa_verify_2026")
+
+    if mode == "subscribe" and token == expected_token:
+        logger.info(f"Meta WhatsApp Webhook verified successfully with challenge: {challenge}")
+        return PlainTextResponse(content=challenge, status_code=200)
+
+    logger.warning("WhatsApp Webhook verification failed. Token mismatch.")
+    return PlainTextResponse(content="Verification token mismatch", status_code=403)
+
+
 @router.post("/whatsapp")
-async def whatsapp_inbound_webhook(payload: Dict[str, Any], background_tasks: BackgroundTasks):
-    logger.info(f"Received WhatsApp webhook notification: {payload}")
-    return {"status": "ACKNOWLEDGED", "source": "whatsapp"}
+async def whatsapp_inbound_webhook(request: Request, background_tasks: BackgroundTasks):
+    """
+    Meta WhatsApp Cloud API Inbound Webhook.
+    When an enterprise lead or client texts requirements via WhatsApp, parses message
+    and immediately dispatches the 6-agent fleet in the background.
+    """
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+
+    logger.info(f"Received WhatsApp webhook payload: {body}")
+
+    # Meta Cloud API message payload structure
+    entries = body.get("entry", [])
+    for entry in entries:
+        changes = entry.get("changes", [])
+        for change in changes:
+            value = change.get("value", {})
+            messages = value.get("messages", [])
+            contacts = value.get("contacts", [])
+
+            for msg in messages:
+                if msg.get("type") == "text":
+                    sender_phone = msg.get("from")
+                    text_body = msg.get("text", {}).get("body", "").strip()
+                    msg_id = msg.get("id")
+
+                    sender_name = "Valued WhatsApp Client"
+                    if contacts and len(contacts) > 0:
+                        sender_name = contacts[0].get("profile", {}).get("name", sender_name)
+
+                    if text_body and sender_phone:
+                        logger.info(f"[WHATSAPP INBOUND] Ingesting client message from {sender_name} ({sender_phone}): '{text_body[:50]}...'")
+                        
+                        # Dispatch multi-agent pipeline in background
+                        background_tasks.add_task(
+                            inbound_service.process_inbound_inquiry,
+                            source="whatsapp",
+                            sender_email=f"+{sender_phone}@whatsapp.condigence.com",
+                            sender_name=sender_name,
+                            company=f"WhatsApp Lead (+{sender_phone})",
+                            requirement=text_body,
+                            timeline_weeks=3,
+                            budget_indicative=250000,
+                            raw_message_id=msg_id,
+                            auto_run_agents=True
+                        )
+
+    return {"status": "ACCEPTED", "source": "whatsapp"}
 
 
 @router.post("/n8n")
