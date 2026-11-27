@@ -398,6 +398,43 @@ export default function App() {
     }
   };
 
+  const handleDownloadProposalPdf = async (ticketId) => {
+    setErrorMsg('');
+    try {
+      let activeToken = authToken;
+      let res = await fetch(`${API_BASE}/api/v1/approvals/${ticketId}/pdf`, {
+        headers: { 'Authorization': `Bearer ${activeToken}` }
+      });
+      if (res.status === 401) {
+        const refreshed = await tryRefreshToken();
+        if (refreshed) {
+          activeToken = refreshed;
+          res = await fetch(`${API_BASE}/api/v1/approvals/${ticketId}/pdf`, {
+            headers: { 'Authorization': `Bearer ${activeToken}` }
+          });
+        }
+      }
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({ detail: res.statusText }));
+        setErrorMsg(`PDF Export Failed (${res.status}): ${err.detail || 'Could not generate PDF.'}`);
+        return;
+      }
+      const blob = await res.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `Condigence_Proposal_${ticketId}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(url);
+      setActionMsg(`Downloaded official PDF proposal for Ticket #${ticketId}.`);
+      setTimeout(() => setActionMsg(''), 4000);
+    } catch (err) {
+      setErrorMsg(`Failed to download PDF: ${err.message}`);
+    }
+  };
+
   const copyToClipboard = (text) => {
     navigator.clipboard.writeText(typeof text === 'string' ? text : JSON.stringify(text, null, 2));
     setCopiedNotification(true);
@@ -420,6 +457,7 @@ export default function App() {
     const payroll = data.payroll || data.payroll_draft || (data.net_payable ? data : null);
     const compliance = data.filing_checklist || data.compliance_filing;
     const strategicPlan = data.strategic_plan || (data.identified_agents ? data : null);
+    const projectPlan = data.project_delivery_plan || data.project_status || (data.user_journeys ? data : null);
 
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
@@ -452,6 +490,76 @@ export default function App() {
               <p style={{ fontSize: '0.78rem', color: '#94a3b8', margin: '6px 0 0', fontStyle: 'italic' }}>
                 Strategy: {strategicPlan.reasoning}
               </p>
+            )}
+          </div>
+        )}
+
+        {/* 1B. HERO PROJECT AGENT MVP BLUEPRINT & ARCHITECTURE */}
+        {projectPlan && (
+          <div style={{
+            background: 'rgba(15, 23, 42, 0.9)',
+            border: '1px solid rgba(56, 189, 248, 0.45)',
+            borderRadius: '12px',
+            padding: '18px'
+          }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+              <span style={{ fontWeight: 700, color: '#38bdf8', fontSize: '0.94rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <FolderKanban size={17} /> Hero ProjectAgent: MVP Solution Blueprint &amp; Architecture
+              </span>
+              <span className="type-pill" style={{ background: 'rgba(56, 189, 248, 0.2)', color: '#7dd3fc' }}>
+                {projectPlan.total_sprint_weeks || 3} Weeks Roadmap
+              </span>
+            </div>
+
+            {projectPlan.executive_vision && (
+              <p style={{ fontSize: '0.82rem', color: '#e2e8f0', lineHeight: '1.5', margin: '0 0 12px', background: 'rgba(56, 189, 248, 0.06)', padding: '10px 12px', borderRadius: '8px', borderLeft: '3px solid #38bdf8' }}>
+                <strong style={{ color: '#7dd3fc' }}>Executive Vision: </strong>{projectPlan.executive_vision}
+              </p>
+            )}
+
+            {projectPlan.user_journeys && projectPlan.user_journeys.length > 0 && (
+              <div style={{ marginBottom: '12px' }}>
+                <div style={{ fontSize: '0.76rem', fontWeight: 600, color: '#38bdf8', textTransform: 'uppercase', marginBottom: '6px' }}>
+                  User Journeys ({projectPlan.user_journeys.length} Core Flows):
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '8px' }}>
+                  {projectPlan.user_journeys.map((uj, i) => (
+                    <div key={i} style={{ background: 'rgba(0, 0, 0, 0.35)', padding: '10px', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.06)', fontSize: '0.78rem' }}>
+                      <div style={{ fontWeight: 600, color: '#f8fafc', marginBottom: '4px' }}>{uj.scenario}</div>
+                      <div style={{ color: '#94a3b8', fontSize: '0.74rem', marginBottom: '4px' }}><i>Trigger: {uj.trigger}</i></div>
+                      <div style={{ color: '#34d399', fontSize: '0.74rem' }}>Outcome: {uj.outcome}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {projectPlan.system_architecture && (
+              <div style={{ marginBottom: '10px', background: 'rgba(0, 0, 0, 0.3)', padding: '10px 12px', borderRadius: '8px', fontSize: '0.78rem' }}>
+                <div style={{ fontWeight: 600, color: '#7dd3fc', marginBottom: '4px', textTransform: 'uppercase', fontSize: '0.74rem' }}>
+                  Target System Architecture:
+                </div>
+                <div style={{ color: '#cbd5e1', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
+                  <div><strong>Frontend:</strong> {projectPlan.system_architecture.frontend}</div>
+                  <div><strong>Backend:</strong> {projectPlan.system_architecture.backend}</div>
+                  <div><strong>Database:</strong> {projectPlan.system_architecture.database}</div>
+                  <div><strong>AI Engine:</strong> {projectPlan.system_architecture.ai_engine}</div>
+                </div>
+              </div>
+            )}
+
+            {projectPlan.milestones && (
+              <div style={{ fontSize: '0.78rem', color: '#cbd5e1' }}>
+                <div style={{ fontWeight: 600, color: '#7dd3fc', marginBottom: '4px', textTransform: 'uppercase', fontSize: '0.74rem' }}>
+                  3-Milestone Agile Sprint Plan:
+                </div>
+                {projectPlan.milestones.map((ms, i) => (
+                  <div key={i} style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 0', borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
+                    <span><strong>{ms.milestone}</strong> ({ms.duration_days}d)</span>
+                    <span style={{ color: '#34d399', fontWeight: 600 }}>{ms.payment_percentage}</span>
+                  </div>
+                ))}
+              </div>
             )}
           </div>
         )}
@@ -1767,14 +1875,14 @@ export default function App() {
                         )}
                       </div>
 
-                      <div className="approval-actions" style={{ marginTop: '12px' }}>
+                      <div className="approval-actions" style={{ marginTop: '12px', flexWrap: 'wrap' }}>
                         {ticket.status === 'PENDING' ? (
                           <>
                             <button
                               className="btn-approve"
                               onClick={() => handleApprovalAction(ticket.id, 'APPROVE')}
                             >
-                              <Check size={16} /> Approve & Release
+                              <Check size={16} /> Approve &amp; Release
                             </button>
                             <button
                               style={{
@@ -1794,6 +1902,24 @@ export default function App() {
                               title="Request AI CEO to auto-evaluate and sign off under L2 Policy so operations never halt"
                             >
                               <Sparkles size={15} /> Delegate to AI CEO
+                            </button>
+                            <button
+                              style={{
+                                background: 'rgba(14, 165, 233, 0.15)',
+                                border: '1px solid rgba(56, 189, 248, 0.4)',
+                                color: '#38bdf8',
+                                borderRadius: '8px',
+                                padding: '8px 14px',
+                                fontSize: '0.84rem',
+                                fontWeight: '600',
+                                cursor: 'pointer',
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: '6px'
+                              }}
+                              onClick={() => handleDownloadProposalPdf(ticket.id)}
+                            >
+                              <FileText size={15} /> Download PDF
                             </button>
                             <button
                               style={{
@@ -1827,7 +1953,7 @@ export default function App() {
                             </button>
                           </>
                         ) : (
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%', gap: '10px', flexWrap: 'wrap' }}>
                             <span style={{
                               background: 'rgba(16, 185, 129, 0.15)',
                               border: '1px solid rgba(16, 185, 129, 0.3)',
@@ -1842,11 +1968,31 @@ export default function App() {
                             }}>
                               <CheckCircle2 size={16} /> {ticket.status} by {ticket.resolved_by || 'Admin'}
                             </span>
-                            {ticket.resolved_at && (
-                              <span style={{ fontSize: '0.78rem', color: '#64748b' }}>
-                                Released at {new Date(ticket.resolved_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                              </span>
-                            )}
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                              <button
+                                style={{
+                                  background: 'rgba(14, 165, 233, 0.15)',
+                                  border: '1px solid rgba(56, 189, 248, 0.4)',
+                                  color: '#38bdf8',
+                                  borderRadius: '8px',
+                                  padding: '6px 12px',
+                                  fontSize: '0.8rem',
+                                  fontWeight: '600',
+                                  cursor: 'pointer',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  gap: '5px'
+                                }}
+                                onClick={() => handleDownloadProposalPdf(ticket.id)}
+                              >
+                                <FileText size={14} /> Download PDF
+                              </button>
+                              {ticket.resolved_at && (
+                                <span style={{ fontSize: '0.78rem', color: '#64748b' }}>
+                                  Released at {new Date(ticket.resolved_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                </span>
+                              )}
+                            </div>
                           </div>
                         )}
                       </div>

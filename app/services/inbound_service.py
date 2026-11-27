@@ -182,6 +182,7 @@ class InboundService:
                     staffing = artifacts.get("resource_allocation", {})
                     analytics = artifacts.get("project_analytics", {})
                     comms = artifacts.get("comms_draft", {})
+                    delivery_plan = artifacts.get("project_delivery_plan", {})
 
                     pkg_id = str(uuid.uuid4())[:8]
                     project_name = mvp.get("project_name") or quo.get("project_name") or f"{clean_company} Project Scope"
@@ -193,6 +194,7 @@ class InboundService:
                         "contact_email": clean_email,
                         "project_name": project_name,
                         "mvp_proposal": mvp,
+                        "project_delivery_plan": delivery_plan,
                         "quotation": quo,
                         "project_sow": sow,
                         "resource_allocation": staffing,

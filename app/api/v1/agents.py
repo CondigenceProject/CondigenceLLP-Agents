@@ -58,6 +58,7 @@ async def run_agent_task(
         staffing = artifacts.get("resource_allocation", {})
         analytics = artifacts.get("project_analytics", {})
         comms = artifacts.get("comms_draft", {})
+        delivery_plan = artifacts.get("project_delivery_plan", {})
 
         pkg_id = str(uuid.uuid4())[:8]
         client_name = mvp.get("client_name") or quo.get("client_name") or "Valued Client"
@@ -69,6 +70,7 @@ async def run_agent_task(
             "client_name": client_name,
             "project_name": project_name,
             "mvp_proposal": mvp,
+            "project_delivery_plan": delivery_plan,
             "quotation": quo,
             "project_sow": sow,
             "resource_allocation": staffing,

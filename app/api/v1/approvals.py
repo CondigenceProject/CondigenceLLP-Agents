@@ -3,12 +3,14 @@ import uuid
 from datetime import datetime, timezone
 from typing import Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.responses import Response
 from app.models.approval import ApprovalTicket, ApprovalActionRequest, ApprovalStatus, ApprovalType
 from app.core.security import require_admin_or_owner
 from app.core.audit import audit_service
 from app.integrations.communication.gmail_client import gmail_client
 from app.integrations.communication.whatsapp_client import whatsapp_client
 from app.agents.workers.finance_agent import finance_agent
+from app.services.pdf_service import generate_proposal_pdf
 from app.core.db import db_manager
 
 logger = logging.getLogger("condigence.api.approvals")
@@ -29,7 +31,14 @@ def register_approval_ticket(ticket: ApprovalTicket):
             doc["_id"] = ticket.id
             try:
                 loop = asyncio.get_running_loop()
-                loop.create_task(db.approvals.replace_one({"_id": ticket.id}, doc, upsert=True))
+
+                async def _persist():
+                    try:
+                        await db.approvals.replace_one({"_id": ticket.id}, doc, upsert=True)
+                    except Exception as inner_e:
+                        logger.warning(f"MongoDB background approval persist failed for {ticket.id}: {inner_e}")
+
+                loop.create_task(_persist())
             except RuntimeError:
                 pass
     except Exception as e:
@@ -86,6 +95,37 @@ async def get_approval(
     raise HTTPException(status_code=404, detail="Approval ticket not found")
 
 
+@router.get("/{ticket_id}/pdf")
+async def download_proposal_pdf(
+    ticket_id: str,
+    current_user: dict = Depends(require_admin_or_owner)
+):
+    """
+    Generates and streams an official branded Client Proposal & MVP Solution Blueprint PDF.
+    """
+    ticket = _APPROVAL_TICKETS.get(ticket_id)
+    if not ticket:
+        db = db_manager.get_database()
+        if db is not None:
+            doc = await db.approvals.find_one({"_id": ticket_id})
+            if doc:
+                doc.pop("_id", None)
+                ticket = ApprovalTicket(**doc)
+                _APPROVAL_TICKETS[ticket.id] = ticket
+
+    if not ticket:
+        raise HTTPException(status_code=404, detail="Approval ticket not found")
+
+    pdf_bytes = generate_proposal_pdf(ticket.id, ticket.payload or {})
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="Condigence_Proposal_{ticket_id}.pdf"'
+        }
+    )
+
+
 @router.post("/{ticket_id}/action", response_model=ApprovalTicket)
 async def handle_approval_action(
     ticket_id: str,
@@ -128,37 +168,56 @@ async def handle_approval_action(
         # 0. Handling Comprehensive Project Package Approval
         if ticket.approval_type == ApprovalType.PROJECT_PACKAGE or ticket.approval_type == "PROJECT_PACKAGE":
             mvp = payload.get("mvp_proposal", {})
+            plan = payload.get("project_delivery_plan", {})
             quo = payload.get("quotation", {})
             sow = payload.get("project_sow", {})
             email_info = mvp.get("draft_email", {})
 
-            recipient = email_info.get("recipient") or mvp.get("contact_email") or "client@example.com"
+            recipient = email_info.get("recipient") or payload.get("contact_email") or mvp.get("contact_email") or "client@example.com"
             project_name = payload.get("project_name", "AI System Project")
             grand_total = quo.get("grand_total", 0)
 
+            vision_text = plan.get("executive_vision") or mvp.get("summary", "")
             comprehensive_body = (
                 f"Dear {payload.get('client_name', 'Client')},\n\n"
-                f"Thank you for connecting with Condigence LLP. We are pleased to deliver the complete Project Proposal, "
-                f"Architecture Scope, and Commercial Package for '{project_name}'.\n\n"
-                f"1. MVP SCOPE SUMMARY ({mvp.get('timeline_weeks', 3)} Weeks Delivery):\n"
-                f"{mvp.get('summary', '')}\n\n"
-                f"Core Modules:\n"
+                f"Thank you for connecting with Condigence LLP. We are pleased to deliver the complete Interactive MVP Solution Blueprint, "
+                f"System Architecture, and Commercial Package for '{project_name}'.\n\n"
+                f"1. EXECUTIVE VISION & MVP SUMMARY ({plan.get('total_sprint_weeks', mvp.get('timeline_weeks', 3))} Weeks Delivery):\n"
+                f"{vision_text}\n\n"
             )
+
+            journeys = plan.get("user_journeys", [])
+            if journeys:
+                comprehensive_body += "2. KEY USER JOURNEYS DESIGNED FOR YOUR PRODUCT:\n"
+                for idx, j in enumerate(journeys, 1):
+                    comprehensive_body += f"- Flow {idx} ({j.get('scenario')}): {j.get('outcome')}\n"
+                comprehensive_body += "\n"
+
+            arch = plan.get("system_architecture", {})
+            if arch:
+                comprehensive_body += (
+                    f"3. SYSTEM ARCHITECTURE STACK:\n"
+                    f"- Frontend / Channel: {arch.get('frontend', 'React / Cloud Channel')}\n"
+                    f"- Backend & AI Engine: {arch.get('backend', 'FastAPI')} + {arch.get('ai_engine', 'LLM Router')}\n"
+                    f"- Database & Security: {arch.get('database', 'MongoDB Atlas')} | {arch.get('security_layer', 'DPDP Act Compliant')}\n\n"
+                )
+
+            comprehensive_body += "4. PHASE 1 MVP CORE MODULES (P0):\n"
             for f in mvp.get("p0_features", []):
                 comprehensive_body += f"- {f.get('feature')}: {f.get('description')} ({f.get('effort_days')} days)\n"
 
             comprehensive_body += (
-                f"\n2. COMMERCIAL QUOTATION & PAYMENT MILESTONES:\n"
+                f"\n5. COMMERCIAL QUOTATION & PAYMENT MILESTONES:\n"
                 f"- Total Project Value: INR {grand_total:,.2f} (incl. 18% GST)\n"
-                f"- Milestone 1 (40%): Project Kickoff & Architecture Setup\n"
-                f"- Milestone 2 (40%): Working Beta MVP Demo & UAT Delivery\n"
-                f"- Milestone 3 (20%): Final Production Handover & Sign-off\n\n"
-                f"3. CONTRACT TERMS & IP OWNERSHIP ({sow.get('sow_number', 'SOW-2026')}):\n"
+                f"- Milestone 1 (40%): Cloud Architecture, Sandbox & Setup\n"
+                f"- Milestone 2 (40%): Core AI Engine & Interactive Beta Demo\n"
+                f"- Milestone 3 (20%): Security Audit, UAT & Production Go-Live\n\n"
+                f"6. CONTRACT TERMS & IP OWNERSHIP ({sow.get('sow_number', 'SOW-2026')}):\n"
                 f"- Governing Law: {sow.get('governing_law', 'Laws of India')}\n"
                 f"- IP Assignment: {sow.get('ip_assignment', 'Exclusive client assignment upon settlement.')}\n"
                 f"- Warranty: {sow.get('warranty_period_days', 30)} days comprehensive bug-fix guarantee\n\n"
-                f"Please let us know your availability for a kickoff call this week.\n\n"
-                f"Warm regards,\nCondigence LLP Operations & Leadership Team"
+                f"NEXT STEP: {plan.get('client_cta', 'Reply Agree to Build or let us know your availability for a kickoff call this week.')}\n\n"
+                f"Warm regards,\nCondigence LLP Operations & Architecture Team"
             )
 
             await gmail_client.send_draft_email(
