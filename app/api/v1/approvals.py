@@ -11,6 +11,7 @@ from app.integrations.communication.gmail_client import gmail_client
 from app.integrations.communication.whatsapp_client import whatsapp_client
 from app.agents.workers.finance_agent import finance_agent
 from app.services.pdf_service import generate_proposal_pdf
+from app.core.policy import policy_engine
 from app.core.db import db_manager
 
 logger = logging.getLogger("condigence.api.approvals")
@@ -150,18 +151,25 @@ async def handle_approval_action(
     if action in ["APPROVE", "DELEGATE_CEO", "REQUEST_CEO_APPROVAL"]:
         if action_req.modified_payload:
             ticket.payload = action_req.modified_payload
-        ticket.status = ApprovalStatus.APPROVED
-        ticket.resolved_at = datetime.now(timezone.utc)
-        
+
         if action in ["DELEGATE_CEO", "REQUEST_CEO_APPROVAL"]:
+            allowed, policy_reason = policy_engine.evaluate_l2_delegation(ticket.approval_type, ticket.payload or {})
+            if not allowed:
+                ticket.reviewer_notes = policy_reason
+                db = db_manager.get_database()
+                if db is not None:
+                    doc = ticket.model_dump()
+                    doc["_id"] = ticket.id
+                    await db.approvals.replace_one({"_id": ticket.id}, doc, upsert=True)
+                raise HTTPException(status_code=403, detail=policy_reason)
             ticket.resolved_by = f"AI_CEO (Authorized for {user_id})"
-            ticket.reviewer_notes = (
-                f"AI CEO Autonomous Sign-off (L2 Policy): Commercial margin (>=50%) and legal SOW validated. "
-                f"Work authorized automatically on behalf of {user_id} to ensure continuous operations."
-            )
+            ticket.reviewer_notes = policy_reason
         else:
             ticket.resolved_by = user_id
             ticket.reviewer_notes = action_req.notes
+
+        ticket.status = ApprovalStatus.APPROVED
+        ticket.resolved_at = datetime.now(timezone.utc)
 
         payload = ticket.payload
 

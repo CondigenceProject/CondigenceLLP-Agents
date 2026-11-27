@@ -14,6 +14,20 @@ from app.agents.supervisor.evaluator import evaluator
 logger = logging.getLogger("condigence.supervisor.orchestrator")
 
 
+async def _execute_validated(worker_agent, state: AgentState, max_retries: int = 1) -> Dict[str, Any]:
+    """
+    ORC-02: Enforces Evaluator quality gate by retrying failed worker outputs once
+    before forwarding state downstream.
+    """
+    res = await worker_agent.execute(state)
+    attempts = 0
+    while not evaluator.validate_step(state, res) and attempts < max_retries:
+        attempts += 1
+        logger.warning(f"ORC-02 Evaluator rejected {worker_agent.name} output. Retrying (attempt {attempts})...")
+        res = await worker_agent.execute(state)
+    return res
+
+
 # Node Callables
 async def ceo_node(state: AgentState) -> Dict[str, Any]:
     logger.info("Executing StateGraph Node: CEO")
@@ -22,23 +36,17 @@ async def ceo_node(state: AgentState) -> Dict[str, Any]:
 
 async def finance_node(state: AgentState) -> Dict[str, Any]:
     logger.info("Executing StateGraph Node: FinanceAgent")
-    res = await finance_agent.execute(state)
-    evaluator.validate_step(state, res)
-    return res
+    return await _execute_validated(finance_agent, state)
 
 
 async def comms_node(state: AgentState) -> Dict[str, Any]:
     logger.info("Executing StateGraph Node: CommsAgent")
-    res = await comms_agent.execute(state)
-    evaluator.validate_step(state, res)
-    return res
+    return await _execute_validated(comms_agent, state)
 
 
 async def compliance_node(state: AgentState) -> Dict[str, Any]:
     logger.info("Executing StateGraph Node: ComplianceAgent")
-    res = await compliance_agent.execute(state)
-    evaluator.validate_step(state, res)
-    return res
+    return await _execute_validated(compliance_agent, state)
 
 
 async def project_node(state: AgentState) -> Dict[str, Any]:

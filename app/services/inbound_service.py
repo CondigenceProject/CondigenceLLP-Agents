@@ -17,7 +17,7 @@ from app.agents.supervisor.orchestrator import agent_orchestrator
 from app.models.task import AgentTaskResponse, TaskStatus, TaskStep
 from app.models.approval import ApprovalTicket, ApprovalType, ApprovalStatus
 from app.api.v1.approvals import register_approval_ticket
-from app.api.v1.agents import _TASKS_DB
+from app.api.v1.agents import register_task_record
 
 logger = logging.getLogger("condigence.services.inbound")
 
@@ -236,7 +236,7 @@ class InboundService:
                     artifacts=final_state.get("artifacts", {}),
                     summary=final_state.get("summary", "Inbound requirement analyzed and proposal package staged.")
                 )
-                _TASKS_DB[task_id] = task_resp
+                register_task_record(task_resp)
 
                 # Link task_id back to intake
                 if db is not None:

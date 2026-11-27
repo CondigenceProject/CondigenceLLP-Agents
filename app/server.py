@@ -9,6 +9,8 @@ from app.config import settings
 from app.core.db import db_manager
 from app.core.redis_client import redis_manager
 from app.core.kafka_client import kafka_manager
+from app.integrations.google.google_client import google_client
+from app.services.scheduler_service import scheduler_service
 from app.api.v1.router import api_v1_router
 from app.api.websockets.stream import router as ws_router
 
@@ -27,9 +29,12 @@ async def lifespan(app: FastAPI):
     await redis_manager.connect()
     if settings.KAFKA_ENABLE:
         await kafka_manager.connect()
+    await google_client.restore_token_from_db()
+    await scheduler_service.start()
     yield
     # Shutdown lifecycle
     logger.info("Shutting down services...")
+    await scheduler_service.stop()
     await db_manager.disconnect()
     await redis_manager.disconnect()
     if settings.KAFKA_ENABLE:

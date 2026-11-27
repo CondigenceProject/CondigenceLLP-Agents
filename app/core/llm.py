@@ -26,7 +26,7 @@ def get_llm(temperature: float = 0.2, streaming: bool = False) -> Optional[BaseC
                 model=settings.GROQ_MODEL,
                 temperature=temperature,
                 streaming=streaming,
-                max_retries=1,
+                max_retries=0,
                 timeout=15.0
             )
             models.append(("groq", groq_llm))
@@ -42,7 +42,7 @@ def get_llm(temperature: float = 0.2, streaming: bool = False) -> Optional[BaseC
                 model=settings.GEMINI_MODEL,
                 temperature=temperature,
                 streaming=streaming,
-                max_retries=1,
+                max_retries=0,
                 timeout=15.0
             )
             models.append(("gemini", gemini_llm))
@@ -57,7 +57,7 @@ def get_llm(temperature: float = 0.2, streaming: bool = False) -> Optional[BaseC
                 model=settings.OPENAI_MODEL,
                 temperature=temperature,
                 streaming=streaming,
-                max_retries=1,
+                max_retries=0,
                 timeout=15.0
             )
             models.append(("openai", openai_llm))

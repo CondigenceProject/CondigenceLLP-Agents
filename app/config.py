@@ -78,6 +78,7 @@ class Settings(BaseSettings):
 
     # Email & WhatsApp & Google Workspace
     GMAIL_CREDENTIALS_JSON_PATH: Optional[str] = None
+    GOOGLE_CREDENTIALS_JSON: Optional[str] = None
     GOOGLE_TOKEN_JSON_PATH: Optional[str] = "config/google_token.json"
     GOOGLE_SHEET_ID: Optional[str] = None
     GOOGLE_REDIRECT_URI: str = "http://localhost:8000/api/v1/connectors/google/callback"

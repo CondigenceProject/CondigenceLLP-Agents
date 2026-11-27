@@ -1,0 +1,47 @@
+# ==============================================================================
+# CONDIGENCE LLP - GRADED AUTONOMY POLICY MATRIX (AUT-01)
+# Defines L0 (Auto), L1 (Auto + Notify), L2 (AI CEO Decides), L3 (Founder Only)
+# ==============================================================================
+version: "1.0"
+
+autonomy_levels:
+  L0:
+    name: "Autonomous Internal Execution"
+    description: "Read-only data fetching, internal drafts, prompt sanitization, Notion status updates."
+    requires_human_approval: false
+    actions:
+      - STRATEGIC_PLAN_CREATED
+      - SYNC_NOTION_BOARD
+      - ARCHITECT_MVP_BLUEPRINT
+      - EVALUATE_PROJECT_MARGINS
+
+  L1:
+    name: "Autonomous + Notify"
+    description: "Follow-up reminders, daily executive briefs, domain reports, watchdog alerts."
+    requires_human_approval: false
+    notify_owner: true
+    actions:
+      - INGEST_GOOGLE_FORM_INQUIRY
+      - INGEST_GMAIL_INQUIRY
+      - INGEST_WHATSAPP_INQUIRY
+
+  L2:
+    name: "AI CEO Delegated Authority"
+    description: "Standard client project packages and quotes within commercial safety thresholds."
+    requires_human_approval: false
+    delegatable_by_admin: true
+    constraints:
+      max_quote_inr: 200000
+      min_gross_margin_pct: 50.0
+      require_sow_clauses: true
+      veto_window_hours: 2
+
+  L3:
+    name: "Strict Founder / Owner Authorization"
+    description: "High-value contracts > ₹2,00,000, payroll disbursements, MCA statutory filings, pricing overrides."
+    requires_human_approval: true
+    required_role: "OWNER"
+    actions:
+      - PAYROLL
+      - COMPLIANCE_FILING
+      - HIGH_VALUE_QUOTATION

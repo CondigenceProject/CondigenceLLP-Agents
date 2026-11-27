@@ -37,13 +37,64 @@ class GoogleClient:
         self._connected_email: Optional[str] = None
 
     def _get_credentials_path(self) -> str:
-        """Finds credentials file path from env or local config."""
+        """Finds credentials file path from env, local config, or GOOGLE_CREDENTIALS_JSON env var."""
         if settings.GMAIL_CREDENTIALS_JSON_PATH and os.path.exists(settings.GMAIL_CREDENTIALS_JSON_PATH):
             return settings.GMAIL_CREDENTIALS_JSON_PATH
         local_path = os.path.join("config", "google_credentials.json")
         if os.path.exists(local_path):
             return local_path
+        if getattr(settings, "GOOGLE_CREDENTIALS_JSON", None):
+            try:
+                os.makedirs("config", exist_ok=True)
+                with open(local_path, "w", encoding="utf-8") as f:
+                    f.write(settings.GOOGLE_CREDENTIALS_JSON)
+                return local_path
+            except Exception as e:
+                logger.warning(f"Failed to materialize GOOGLE_CREDENTIALS_JSON: {e}")
         return ""
+
+    def _schedule_token_persist(self, token_json: str):
+        """Persists OAuth token JSON asynchronously to MongoDB Atlas so it survives container restarts."""
+        try:
+            import asyncio
+            from app.core.db import db_manager
+            db = db_manager.get_database()
+            if db is not None:
+                loop = asyncio.get_running_loop()
+
+                async def _save():
+                    try:
+                        await db.integrations_tokens.replace_one(
+                            {"_id": "google_workspace"},
+                            {"_id": "google_workspace", "token_json": token_json, "updated_at": datetime.now(timezone.utc)},
+                            upsert=True,
+                        )
+                    except Exception as inner_e:
+                        logger.warning(f"MongoDB Google token persist failed: {inner_e}")
+
+                loop.create_task(_save())
+        except Exception:
+            pass
+
+    async def restore_token_from_db(self) -> bool:
+        """Restores config/google_token.json from MongoDB Atlas if missing on ephemeral cloud disk."""
+        token_path = self._get_token_path()
+        if os.path.exists(token_path):
+            return True
+        try:
+            from app.core.db import db_manager
+            db = db_manager.get_database()
+            if db is not None:
+                doc = await db.integrations_tokens.find_one({"_id": "google_workspace"})
+                if doc and doc.get("token_json"):
+                    os.makedirs(os.path.dirname(token_path) or ".", exist_ok=True)
+                    with open(token_path, "w", encoding="utf-8") as f:
+                        f.write(doc["token_json"])
+                    logger.info("Restored Google Workspace OAuth token from MongoDB Atlas.")
+                    return True
+        except Exception as e:
+            logger.warning(f"Failed to restore Google token from MongoDB: {e}")
+        return False
 
     def _get_token_path(self) -> str:
         """Returns path to the saved user OAuth token."""
@@ -94,8 +145,10 @@ class GoogleClient:
 
         token_path = self._get_token_path()
         os.makedirs(os.path.dirname(token_path) or ".", exist_ok=True)
+        token_json = credentials.to_json()
         with open(token_path, "w", encoding="utf-8") as f:
-            f.write(credentials.to_json())
+            f.write(token_json)
+        self._schedule_token_persist(token_json)
 
         self._credentials = credentials
         self._gmail_service = None
@@ -119,8 +172,10 @@ class GoogleClient:
         if creds and creds.expired and creds.refresh_token:
             try:
                 creds.refresh(Request())
+                token_json = creds.to_json()
                 with open(token_path, "w", encoding="utf-8") as f:
-                    f.write(creds.to_json())
+                    f.write(token_json)
+                self._schedule_token_persist(token_json)
                 logger.info("Refreshed Google OAuth access token successfully.")
             except Exception as e:
                 logger.error(f"Failed to refresh Google OAuth token: {e}")

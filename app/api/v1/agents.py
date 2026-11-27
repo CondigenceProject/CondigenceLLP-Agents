@@ -12,8 +12,34 @@ logger = logging.getLogger("condigence.api.agents")
 
 router = APIRouter(prefix="/agents", tags=["Agent Execution"])
 
-# In-memory tasks store
+# In-memory tasks store (backed by MongoDB Atlas)
 _TASKS_DB = {}
+
+
+def register_task_record(task_resp: AgentTaskResponse):
+    """Stores task execution in memory and asynchronously persists to MongoDB Atlas."""
+    _TASKS_DB[task_resp.task_id] = task_resp
+    try:
+        import asyncio
+        from app.core.db import db_manager
+        db = db_manager.get_database()
+        if db is not None:
+            doc = task_resp.model_dump()
+            doc["_id"] = task_resp.task_id
+            try:
+                loop = asyncio.get_running_loop()
+
+                async def _persist_task():
+                    try:
+                        await db.tasks.replace_one({"_id": task_resp.task_id}, doc, upsert=True)
+                    except Exception as inner_e:
+                        logger.warning(f"MongoDB task persist failed for {task_resp.task_id}: {inner_e}")
+
+                loop.create_task(_persist_task())
+            except RuntimeError:
+                pass
+    except Exception as e:
+        logger.warning(f"Failed to persist task {task_resp.task_id}: {e}")
 
 
 @router.post("/run", response_model=AgentTaskResponse)
@@ -238,12 +264,27 @@ async def run_agent_task(
         summary=final_state.get("summary", "Task processed successfully.")
     )
 
-    _TASKS_DB[task_id] = task_resp
+    register_task_record(task_resp)
     return task_resp
 
 
 @router.get("/tasks", response_model=List[AgentTaskResponse])
 async def list_tasks(current_user: dict = Depends(require_admin_or_owner)):
+    from app.core.db import db_manager
+    db = db_manager.get_database()
+    if db is not None:
+        try:
+            docs = await db.tasks.find().sort("created_at", -1).to_list(100)
+            if docs:
+                res = []
+                for d in docs:
+                    d.pop("_id", None)
+                    t = AgentTaskResponse(**d)
+                    _TASKS_DB[t.task_id] = t
+                    res.append(t)
+                return res
+        except Exception as e:
+            logger.warning(f"Error fetching tasks from MongoDB: {e}")
     return sorted(_TASKS_DB.values(), key=lambda x: x.created_at, reverse=True)
 
 
@@ -252,9 +293,18 @@ async def get_task(
     task_id: str,
     current_user: dict = Depends(require_admin_or_owner)
 ):
-    if task_id not in _TASKS_DB:
-        raise HTTPException(status_code=404, detail="Task not found")
-    return _TASKS_DB[task_id]
+    if task_id in _TASKS_DB:
+        return _TASKS_DB[task_id]
+    from app.core.db import db_manager
+    db = db_manager.get_database()
+    if db is not None:
+        doc = await db.tasks.find_one({"_id": task_id})
+        if doc:
+            doc.pop("_id", None)
+            t = AgentTaskResponse(**doc)
+            _TASKS_DB[t.task_id] = t
+            return t
+    raise HTTPException(status_code=404, detail="Task not found")
 
 
 @router.get("/domain-reports")
@@ -420,9 +470,11 @@ async def get_system_alerts(current_user: dict = Depends(require_admin_or_owner)
         except Exception:
             pass
 
+    from app.services.scheduler_service import scheduler_service
     return {
         "status": "OPERATIONAL",
         "monitoring_mode": "24/7 Watchdog Active",
+        "scheduler": scheduler_service.get_status(),
         "alerts_count": len(alerts),
         "alerts": alerts
     }
