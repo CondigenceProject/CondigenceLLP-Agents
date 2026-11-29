@@ -129,13 +129,25 @@ class ProjectAgent(BaseWorkerAgent):
         )
 
     async def execute(self, state: AgentState) -> Dict[str, Any]:
+        import re
         goal = state.get("goal", "")
         artifacts = state.get("artifacts", {})
         mvp = artifacts.get("mvp_proposal", {})
         quo = artifacts.get("quotation", {})
+        strategic = artifacts.get("strategic_plan", {})
+        entities = strategic.get("extracted_entities", {})
 
-        project_name = mvp.get("project_name") or quo.get("project_name") or "Enterprise AI Solution MVP"
-        timeline_weeks = int(mvp.get("timeline_weeks") or 3)
+        # Extract timeline if ProjectAgent runs first right after AI_CEO
+        week_match = re.search(r"(\d+)\s*week", goal, re.IGNORECASE)
+        inferred_weeks = int(week_match.group(1)) if week_match else 3
+        timeline_weeks = int(mvp.get("timeline_weeks") or inferred_weeks)
+
+        project_name = (
+            mvp.get("project_name")
+            or quo.get("project_name")
+            or entities.get("project_name")
+            or "Enterprise AI Solution MVP"
+        )
         p0_list = [f.get("feature", "") for f in mvp.get("p0_features", []) if f.get("feature")]
 
         logger.info(f"Hero ProjectAgent crafting client-ready MVP Solution Blueprint for: '{project_name}' ({timeline_weeks} weeks)")

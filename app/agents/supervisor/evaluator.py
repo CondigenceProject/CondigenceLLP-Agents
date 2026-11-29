@@ -48,6 +48,12 @@ class SupervisorEvaluator:
                 logger.warning("Evaluator flagged analytics: gross_margin_percentage missing")
                 return False
 
+        if "project_delivery_plan" in artifacts:
+            plan = artifacts["project_delivery_plan"]
+            if not plan.get("user_journeys") or not plan.get("milestones"):
+                logger.warning("Evaluator flagged ProjectAgent MVP blueprint: missing user_journeys or milestones")
+                return False
+
         return True
 
 

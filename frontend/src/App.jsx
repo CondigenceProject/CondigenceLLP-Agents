@@ -60,18 +60,29 @@ const FLEET_AGENTS = [
     gradient: 'linear-gradient(135deg, #6366f1, #4338ca)',
     icon: Sparkles,
     tools: ['Executive Router', 'Goal Decomposition', 'HITL Guardrails'],
-    description: 'Parses executive directives, extracts client entities, and schedules the multi-agent worker pipeline.'
+    description: 'Parses executive directives, extracts client entities, and schedules ProjectAgent first for MVP formulation.'
+  },
+  {
+    id: 'ProjectAgent',
+    name: 'Project Agent (#2 Core)',
+    role: 'MVP & Solution Architect',
+    tag: 'ARCHITECT_MVP_BLUEPRINT',
+    color: '#38bdf8',
+    gradient: 'linear-gradient(135deg, #0284c7, #0369a1)',
+    icon: FolderKanban,
+    tools: ['User Journey Mapper', 'Architecture Blueprint', 'P0/P1 Boundary', 'Notion WBS'],
+    description: 'Most crucial agent after AI CEO: designs the interactive MVP blueprint, user journeys, architecture & 3-milestone sprints.'
   },
   {
     id: 'CommsAgent',
     name: 'Comms Agent',
-    role: 'Product & Scope',
+    role: 'Product & Outreach',
     tag: 'FORMULATE_MVP_PROPOSAL',
     color: '#c084fc',
     gradient: 'linear-gradient(135deg, #8b5cf6, #7c3aed)',
     icon: Mail,
-    tools: ['MVP Scoper', 'Gmail API', 'Meta WhatsApp Cloud', 'Notion Sync'],
-    description: 'Synthesizes raw client requirements into Phase 1 MVP scopes, P0 feature matrices, and drafts proposal emails.'
+    tools: ['Proposal Packager', 'Gmail API', 'Meta WhatsApp Cloud', 'Notion Sync'],
+    description: 'Synthesizes client requirements into structured P0 deliverables and drafts executive client outreach emails.'
   },
   {
     id: 'FinanceAgent',
@@ -116,17 +127,6 @@ const FLEET_AGENTS = [
     icon: TrendingUp,
     tools: ['Unit Economics', 'Breakeven Engine', 'Gross Margin Model', 'P&L Analytics'],
     description: 'Computes direct delivery wage costs, breakeven milestones, and confirms 55%+ gross margins for commercial viability.'
-  },
-  {
-    id: 'ProjectAgent',
-    name: 'Project Agent',
-    role: 'Sprint & Delivery Ops',
-    tag: 'INITIALIZE_PROJECT_ROADMAP',
-    color: '#38bdf8',
-    gradient: 'linear-gradient(135deg, #0284c7, #0369a1)',
-    icon: FolderKanban,
-    tools: ['Sprint Scheduler', 'Notion Kanban Sync', 'WBS Engine', 'Milestone Guard'],
-    description: 'Translates approved scopes into 3-milestone delivery sprints, engineering WBS tasks, and manages delivery.'
   }
 ];
 
@@ -1224,7 +1224,7 @@ export default function App() {
 
           <div className="metric-card emerald">
             <div className="icon-wrap"><CheckCircle2 size={20} /></div>
-            <div className="value">6</div>
+            <div className="value">7</div>
             <div className="label">Active Autonomous Agents</div>
           </div>
 
@@ -1295,14 +1295,14 @@ export default function App() {
             }}>
               {[
                 { step: '1. Inbound', name: 'Forms / WhatsApp / Gmail', icon: Mail, color: '#38bdf8' },
-                { step: '2. Triage', name: 'AI CEO Router', icon: Sparkles, color: '#818cf8', agentKey: 'AI_CEO' },
-                { step: '3. Scope', name: 'Comms Agent', icon: Mail, color: '#c084fc', agentKey: 'CommsAgent' },
-                { step: '4. Commercial', name: 'Finance Agent (18% GST)', icon: DollarSign, color: '#34d399', agentKey: 'FinanceAgent' },
-                { step: '5. Legal', name: 'Compliance Agent (SOW)', icon: Scale, color: '#22d3ee', agentKey: 'ComplianceAgent' },
-                { step: '6. Staffing', name: 'HR Agent', icon: Users, color: '#f472b6', agentKey: 'HRAgent' },
-                { step: '7. Margins', name: 'Analytics Agent (57%)', icon: TrendingUp, color: '#fbbf24', agentKey: 'AnalyticsAgent' },
-                { step: '8. Gate', name: 'HITL / CEO Sign-off', icon: ShieldCheck, color: '#f59e0b' },
-                { step: '9. Delivery', name: 'Project Agent (Notion)', icon: FolderKanban, color: '#38bdf8', agentKey: 'ProjectAgent' },
+                { step: '2. CEO (#1)', name: 'AI CEO Router', icon: Sparkles, color: '#818cf8', agentKey: 'AI_CEO' },
+                { step: '3. Core (#2)', name: 'Hero Project Agent (MVP)', icon: FolderKanban, color: '#38bdf8', agentKey: 'ProjectAgent' },
+                { step: '4. Scope', name: 'Comms Agent', icon: Mail, color: '#c084fc', agentKey: 'CommsAgent' },
+                { step: '5. Commercial', name: 'Finance Agent (18% GST)', icon: DollarSign, color: '#34d399', agentKey: 'FinanceAgent' },
+                { step: '6. Legal', name: 'Compliance Agent (SOW)', icon: Scale, color: '#22d3ee', agentKey: 'ComplianceAgent' },
+                { step: '7. Staffing', name: 'HR Agent', icon: Users, color: '#f472b6', agentKey: 'HRAgent' },
+                { step: '8. Margins', name: 'Analytics Agent (57%)', icon: TrendingUp, color: '#fbbf24', agentKey: 'AnalyticsAgent' },
+                { step: '9. Gate', name: 'HITL / CEO Sign-off', icon: ShieldCheck, color: '#f59e0b' },
               ].map((node, idx, arr) => (
                 <React.Fragment key={idx}>
                   <div

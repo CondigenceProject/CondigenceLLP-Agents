@@ -50,8 +50,8 @@ async def compliance_node(state: AgentState) -> Dict[str, Any]:
 
 
 async def project_node(state: AgentState) -> Dict[str, Any]:
-    logger.info("Executing StateGraph Node: ProjectAgent")
-    return await project_agent.execute(state)
+    logger.info("Executing StateGraph Node: ProjectAgent (#2 Core MVP Architect)")
+    return await _execute_validated(project_agent, state)
 
 
 async def hr_node(state: AgentState) -> Dict[str, Any]:
