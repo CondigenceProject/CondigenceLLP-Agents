@@ -6,6 +6,7 @@ from app.agents.state import AgentState
 from app.agents.workers.base import BaseWorkerAgent
 from app.core.llm import get_llm
 from app.core.json_util import extract_json_from_llm
+from app.services.snapshot_service import fetch_public_directory_sample, is_data_collection_goal
 
 logger = logging.getLogger("condigence.workers.project")
 
@@ -146,31 +147,42 @@ class ProjectAgent(BaseWorkerAgent):
             mvp.get("project_name")
             or quo.get("project_name")
             or entities.get("project_name")
-            or "Enterprise AI Solution MVP"
+            or ("Automated Data Collection & Directory MVP" if is_data_collection_goal(goal) else "Enterprise AI Solution MVP")
         )
         p0_list = [f.get("feature", "") for f in mvp.get("p0_features", []) if f.get("feature")]
 
         logger.info(f"Hero ProjectAgent crafting client-ready MVP Solution Blueprint for: '{project_name}' ({timeline_weeks} weeks)")
 
+        # Fetch real public sample dataset if directory/lead collection directive
+        live_sample = {}
+        if is_data_collection_goal(goal):
+            live_sample = await fetch_public_directory_sample(goal, limit=15)
+            if live_sample and live_sample.get("query") and project_name == "Automated Data Collection & Directory MVP":
+                project_name = f"Verified Directory & Pipeline: {live_sample['query']}"
+
         m2_days = max(5, (timeline_weeks * 5) - 10)
+        is_data_domain = is_data_collection_goal(goal) or bool(live_sample)
         project_blueprint: Dict[str, Any] = {
             "platform": "Notion & GitHub",
             "project_name": project_name,
             "executive_vision": (
+                f"Deliver a production-ready {project_name} within {timeline_weeks} weeks — querying sanctioned public registries & APIs, "
+                f"deduplicating records in MongoDB Atlas, and exporting clean Excel/CSV/ODS & visual snapshots on demand."
+                if is_data_domain else
                 f"Deliver a production-ready, resilient {project_name} within {timeline_weeks} weeks, "
                 f"automating core workflows while maintaining enterprise security and zero manual bottlenecks."
             ),
             "total_sprint_weeks": timeline_weeks,
             "user_journeys": [
                 {
-                    "scenario": "Primary Automated Client Experience",
-                    "trigger": "Client submits inquiry or interacts with live portal/channel",
+                    "scenario": "Targeted Geo & Category Extraction" if is_data_domain else "Primary Automated Client Experience",
+                    "trigger": "Operator enters target entity & city (e.g. Washington DC, USA)" if is_data_domain else "Client submits inquiry or interacts with live portal/channel",
                     "steps": [
-                        "Input sanitized and contextualized via AI orchestration layer",
-                        "Real-time database/API lookup executes core business logic",
-                        "Instant personalized output delivered back to the user"
+                        "Sanctioned registry/API query executes with rate-limit safe batching" if is_data_domain else "Input sanitized and contextualized via AI orchestration layer",
+                        "Records deduplicated by license ID, address & phone in MongoDB Atlas" if is_data_domain else "Real-time database/API lookup executes core business logic",
+                        "Instant preview table, PNG visual snapshot & Excel/CSV export generated" if is_data_domain else "Instant personalized output delivered back to the user"
                     ],
-                    "outcome": "Response time reduced from hours to < 5 seconds"
+                    "outcome": "Verified directory list compiled in seconds with zero manual copy-paste" if is_data_domain else "Response time reduced from hours to < 5 seconds"
                 },
                 {
                     "scenario": "Smart Escalation & Edge-Case Handling",
@@ -302,6 +314,9 @@ class ProjectAgent(BaseWorkerAgent):
                             project_blueprint[k] = v
         except Exception as e:
             logger.warning(f"ProjectAgent LLM fallback (using deterministic blueprint): {e}")
+
+        if live_sample:
+            project_blueprint["live_data_sample"] = live_sample
 
         step_record = await self.log_action(
             action="ARCHITECT_MVP_BLUEPRINT",

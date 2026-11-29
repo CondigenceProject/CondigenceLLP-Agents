@@ -400,40 +400,61 @@ export default function App() {
     }
   };
 
-  const handleDownloadProposalPdf = async (ticketId) => {
+  const handleExportTicket = async (ticketId, fmt = 'pdf') => {
     setErrorMsg('');
     try {
       let activeToken = authToken;
-      let res = await fetch(`${API_BASE}/api/v1/approvals/${ticketId}/pdf`, {
+      let res = await fetch(`${API_BASE}/api/v1/approvals/${ticketId}/export?fmt=${fmt}`, {
         headers: { 'Authorization': `Bearer ${activeToken}` }
       });
       if (res.status === 401) {
         const refreshed = await tryRefreshToken();
         if (refreshed) {
           activeToken = refreshed;
-          res = await fetch(`${API_BASE}/api/v1/approvals/${ticketId}/pdf`, {
+          res = await fetch(`${API_BASE}/api/v1/approvals/${ticketId}/export?fmt=${fmt}`, {
             headers: { 'Authorization': `Bearer ${activeToken}` }
           });
         }
       }
       if (!res.ok) {
         const err = await res.json().catch(() => ({ detail: res.statusText }));
-        setErrorMsg(`PDF Export Failed (${res.status}): ${err.detail || 'Could not generate PDF.'}`);
+        setErrorMsg(`Export Failed (${res.status}): ${err.detail || 'Could not generate file.'}`);
         return;
       }
+      const extMap = { pdf: 'pdf', docx: 'docx', xlsx: 'xlsx', ods: 'ods', odt: 'odt', csv: 'csv', png: 'png' };
+      const ext = extMap[fmt] || fmt;
       const blob = await res.blob();
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `Condigence_Proposal_${ticketId}.pdf`;
+      a.download = `Condigence_${ticketId}.${ext}`;
       document.body.appendChild(a);
       a.click();
       a.remove();
       window.URL.revokeObjectURL(url);
-      setActionMsg(`Downloaded official PDF proposal for Ticket #${ticketId}.`);
+      setActionMsg(`Exported ${fmt.toUpperCase()} deliverable for Ticket #${ticketId}.`);
       setTimeout(() => setActionMsg(''), 4000);
     } catch (err) {
-      setErrorMsg(`Failed to download PDF: ${err.message}`);
+      setErrorMsg(`Failed to export ${fmt.toUpperCase()}: ${err.message}`);
+    }
+  };
+
+  const handleOpenPrototype = async (ticketId) => {
+    setErrorMsg('');
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/approvals/${ticketId}/prototype`, {
+        headers: { 'Authorization': `Bearer ${authToken}` }
+      });
+      if (!res.ok) {
+        setErrorMsg(`Could not load prototype preview (${res.status}).`);
+        return;
+      }
+      const htmlText = await res.text();
+      const blob = new Blob([htmlText], { type: 'text/html' });
+      const url = window.URL.createObjectURL(blob);
+      window.open(url, '_blank', 'noopener,noreferrer');
+    } catch (err) {
+      setErrorMsg(`Prototype preview error: ${err.message}`);
     }
   };
 
@@ -559,6 +580,19 @@ export default function App() {
                   <div key={i} style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 0', borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
                     <span><strong>{ms.milestone}</strong> ({ms.duration_days}d)</span>
                     <span style={{ color: '#34d399', fontWeight: 600 }}>{ms.payment_percentage}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {projectPlan.live_data_sample?.sample_records?.length > 0 && (
+              <div style={{ marginTop: '12px', background: 'rgba(16, 185, 129, 0.08)', border: '1px solid rgba(16, 185, 129, 0.3)', borderRadius: '8px', padding: '10px 12px', fontSize: '0.76rem' }}>
+                <div style={{ fontWeight: 700, color: '#34d399', marginBottom: '6px' }}>
+                  Live Sample Data Collected ({projectPlan.live_data_sample.total_returned} records via {projectPlan.live_data_sample.source_api}):
+                </div>
+                {projectPlan.live_data_sample.sample_records.slice(0, 4).map((rec, i) => (
+                  <div key={i} style={{ color: '#e2e8f0', padding: '3px 0', borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
+                    <strong>{rec.name}</strong> — {rec.address} ({rec.phone})
                   </div>
                 ))}
               </div>
@@ -1929,24 +1963,45 @@ export default function App() {
                             >
                               <Sparkles size={15} /> Delegate to AI CEO
                             </button>
-                            <button
-                              style={{
-                                background: 'rgba(14, 165, 233, 0.15)',
-                                border: '1px solid rgba(56, 189, 248, 0.4)',
-                                color: '#38bdf8',
-                                borderRadius: '8px',
-                                padding: '8px 14px',
-                                fontSize: '0.84rem',
-                                fontWeight: '600',
-                                cursor: 'pointer',
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: '6px'
-                              }}
-                              onClick={() => handleDownloadProposalPdf(ticket.id)}
-                            >
-                              <FileText size={15} /> Download PDF
-                            </button>
+                            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                              {['pdf', 'docx', 'xlsx', 'ods', 'png'].map((fmt) => (
+                                <button
+                                  key={fmt}
+                                  style={{
+                                    background: 'rgba(14, 165, 233, 0.14)',
+                                    border: '1px solid rgba(56, 189, 248, 0.35)',
+                                    color: '#38bdf8',
+                                    borderRadius: '8px',
+                                    padding: '7px 11px',
+                                    fontSize: '0.76rem',
+                                    fontWeight: 700,
+                                    cursor: 'pointer',
+                                    textTransform: 'uppercase'
+                                  }}
+                                  onClick={() => handleExportTicket(ticket.id, fmt)}
+                                >
+                                  {fmt === 'png' ? 'Snap PNG' : fmt}
+                                </button>
+                              ))}
+                              <button
+                                style={{
+                                  background: 'rgba(16, 185, 129, 0.14)',
+                                  border: '1px solid rgba(16, 185, 129, 0.35)',
+                                  color: '#34d399',
+                                  borderRadius: '8px',
+                                  padding: '7px 11px',
+                                  fontSize: '0.76rem',
+                                  fontWeight: 700,
+                                  cursor: 'pointer',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  gap: '5px'
+                                }}
+                                onClick={() => handleOpenPrototype(ticket.id)}
+                              >
+                                <Eye size={13} /> Live Prototype
+                              </button>
+                            </div>
                             <button
                               style={{
                                 background: '#334155',
@@ -1994,24 +2049,43 @@ export default function App() {
                             }}>
                               <CheckCircle2 size={16} /> {ticket.status} by {ticket.resolved_by || 'Admin'}
                             </span>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                              {['pdf', 'docx', 'xlsx', 'ods', 'png'].map((fmt) => (
+                                <button
+                                  key={fmt}
+                                  style={{
+                                    background: 'rgba(14, 165, 233, 0.14)',
+                                    border: '1px solid rgba(56, 189, 248, 0.35)',
+                                    color: '#38bdf8',
+                                    borderRadius: '7px',
+                                    padding: '5px 10px',
+                                    fontSize: '0.74rem',
+                                    fontWeight: 700,
+                                    cursor: 'pointer',
+                                    textTransform: 'uppercase'
+                                  }}
+                                  onClick={() => handleExportTicket(ticket.id, fmt)}
+                                >
+                                  {fmt === 'png' ? 'Snap' : fmt}
+                                </button>
+                              ))}
                               <button
                                 style={{
-                                  background: 'rgba(14, 165, 233, 0.15)',
-                                  border: '1px solid rgba(56, 189, 248, 0.4)',
-                                  color: '#38bdf8',
-                                  borderRadius: '8px',
-                                  padding: '6px 12px',
-                                  fontSize: '0.8rem',
-                                  fontWeight: '600',
+                                  background: 'rgba(16, 185, 129, 0.14)',
+                                  border: '1px solid rgba(16, 185, 129, 0.35)',
+                                  color: '#34d399',
+                                  borderRadius: '7px',
+                                  padding: '5px 10px',
+                                  fontSize: '0.74rem',
+                                  fontWeight: 700,
                                   cursor: 'pointer',
                                   display: 'flex',
                                   alignItems: 'center',
-                                  gap: '5px'
+                                  gap: '4px'
                                 }}
-                                onClick={() => handleDownloadProposalPdf(ticket.id)}
+                                onClick={() => handleOpenPrototype(ticket.id)}
                               >
-                                <FileText size={14} /> Download PDF
+                                <Eye size={13} /> Prototype
                               </button>
                               {ticket.resolved_at && (
                                 <span style={{ fontSize: '0.78rem', color: '#64748b' }}>

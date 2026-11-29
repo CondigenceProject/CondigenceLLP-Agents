@@ -72,7 +72,8 @@ class AICEOAgent:
         ])
         is_client_lead = is_all_agents or any(k in goal_lower for k in [
             "raw requirement", "client:", "client requirement", "mvp", "quotation", "project proposal",
-            "bot", "app", "integration", "scope", "build"
+            "bot", "app", "integration", "scope", "build", "collect", "dentist", "leads", "directory",
+            "dataset", "portal", "dashboard", "excel", "word", "snapshot"
         ])
         if is_client_lead:
             plan_steps = ["ProjectAgent", "CommsAgent", "FinanceAgent", "ComplianceAgent", "HRAgent", "AnalyticsAgent"]

@@ -130,6 +130,56 @@ export default function CustomerPortal({ apiBase, currentUser, authToken, onLogo
     }
   };
 
+  const handlePortalExport = async (ticketId, fmt) => {
+    try {
+      const res = await fetch(`${apiBase}/api/v1/portal/proposals/${ticketId}/export?fmt=${fmt}`, {
+        headers: { 'Authorization': `Bearer ${authToken}` }
+      });
+      if (!res.ok) {
+        setErrorMsg(`Could not download ${fmt.toUpperCase()} file.`);
+        return;
+      }
+      const blob = await res.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `Condigence_${ticketId}.${fmt}`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(url);
+    } catch (e) {
+      setErrorMsg('Failed to export proposal.');
+    }
+  };
+
+  const handlePortalPrototype = async (ticketId) => {
+    try {
+      const res = await fetch(`${apiBase}/api/v1/portal/proposals/${ticketId}/prototype`, {
+        headers: { 'Authorization': `Bearer ${authToken}` }
+      });
+      if (!res.ok) return;
+      const htmlText = await res.text();
+      const blob = new Blob([htmlText], { type: 'text/html' });
+      window.open(window.URL.createObjectURL(blob), '_blank', 'noopener,noreferrer');
+    } catch (e) {}
+  };
+
+  const handleAcceptProposal = async (ticketId) => {
+    try {
+      const res = await fetch(`${apiBase}/api/v1/portal/proposals/${ticketId}/accept`, {
+        method: 'POST',
+        headers: authHeaders
+      });
+      if (res.ok) {
+        setStatusMsg('Awesome! Your kickoff confirmation has been received. Milestone 1 is now active!');
+        fetchCustomerData();
+      }
+    } catch (e) {
+      setErrorMsg('Failed to confirm acceptance.');
+    }
+  };
+
   return (
     <div style={{ minHeight: '100vh', background: 'var(--bg-primary)', display: 'flex', flexDirection: 'column' }}>
       {/* Top Navigation */}
@@ -547,14 +597,84 @@ export default function CustomerPortal({ apiBase, currentUser, authToken, onLogo
               <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
                 {proposals.map((prop, idx) => (
                   <div key={idx} style={{
-                    background: 'rgba(15, 23, 42, 0.8)',
-                    border: '1px solid rgba(255, 255, 255, 0.08)',
+                    background: 'rgba(15, 23, 42, 0.85)',
+                    border: '1px solid rgba(56, 189, 248, 0.28)',
                     borderRadius: '14px',
-                    padding: '20px'
+                    padding: '22px'
                   }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <h4 style={{ fontSize: '1rem', color: '#f8fafc', margin: 0 }}>{prop.project_name}</h4>
-                      <span className="type-pill proposal">APPROVED PROPOSAL</span>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '10px' }}>
+                      <h4 style={{ fontSize: '1.05rem', color: '#f8fafc', margin: 0 }}>{prop.project_name}</h4>
+                      <span className="type-pill proposal">{prop.status || 'APPROVED PROPOSAL'}</span>
+                    </div>
+                    {prop.executive_vision && (
+                      <p style={{ fontSize: '0.84rem', color: '#cbd5e1', margin: '0 0 12px', lineHeight: '1.5' }}>
+                        {prop.executive_vision}
+                      </p>
+                    )}
+                    <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', fontSize: '0.8rem', color: '#94a3b8', marginBottom: '14px' }}>
+                      <span>Timeline: <strong style={{ color: '#e2e8f0' }}>{prop.timeline_weeks} Weeks</strong></span>
+                      <span>Total Quote (18% GST): <strong style={{ color: '#34d399' }}>{prop.currency || 'INR'} {Number(prop.grand_total || 0).toLocaleString('en-IN')}</strong></span>
+                      <span>SOW: <strong style={{ color: '#7dd3fc' }}>{prop.sow_number}</strong></span>
+                      {prop.sample_records_count > 0 && (
+                        <span>Sample Data: <strong style={{ color: '#34d399' }}>{prop.sample_records_count} Records Included</strong></span>
+                      )}
+                    </div>
+                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                      {['pdf', 'docx', 'xlsx', 'ods', 'png'].map((fmt) => (
+                        <button
+                          key={fmt}
+                          type="button"
+                          onClick={() => handlePortalExport(prop.ticket_id, fmt)}
+                          style={{
+                            background: 'rgba(14, 165, 233, 0.14)',
+                            border: '1px solid rgba(56, 189, 248, 0.35)',
+                            color: '#38bdf8',
+                            borderRadius: '7px',
+                            padding: '6px 12px',
+                            fontSize: '0.76rem',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                            textTransform: 'uppercase'
+                          }}
+                        >
+                          Download {fmt === 'png' ? 'Snapshot PNG' : fmt}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        onClick={() => handlePortalPrototype(prop.ticket_id)}
+                        style={{
+                          background: 'rgba(99, 102, 241, 0.2)',
+                          border: '1px solid rgba(99, 102, 241, 0.45)',
+                          color: '#a5b4fc',
+                          borderRadius: '7px',
+                          padding: '6px 12px',
+                          fontSize: '0.76rem',
+                          fontWeight: 700,
+                          cursor: 'pointer'
+                        }}
+                      >
+                        Launch Interactive Prototype
+                      </button>
+                      {prop.status !== 'CONVERTED_TO_PROJECT' && (
+                        <button
+                          type="button"
+                          onClick={() => handleAcceptProposal(prop.ticket_id)}
+                          style={{
+                            background: 'linear-gradient(135deg, #10b981, #059669)',
+                            border: 'none',
+                            color: '#ffffff',
+                            borderRadius: '7px',
+                            padding: '7px 14px',
+                            fontSize: '0.78rem',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                            marginLeft: 'auto'
+                          }}
+                        >
+                          ✓ Agree to Build &amp; Kickoff
+                        </button>
+                      )}
                     </div>
                   </div>
                 ))}

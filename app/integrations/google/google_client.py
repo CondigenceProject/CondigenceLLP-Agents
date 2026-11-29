@@ -4,11 +4,15 @@ Handles OAuth 2.0 authentication, token refresh, reading unread client emails,
 sending approved emails, and reading responses from Google Sheets.
 """
 import os
+import io
 import json
 import base64
 import logging
 from email.mime.text import MIMEText
-from typing import Any, Dict, List, Optional
+from email.mime.multipart import MIMEMultipart
+from email.mime.base import MIMEBase
+from email import encoders
+from typing import Any, Dict, List, Optional, Tuple
 from datetime import datetime, timezone
 
 from google.oauth2.credentials import Credentials
@@ -265,18 +269,37 @@ class GoogleClient:
                 date_str = headers.get("date", "")
                 snippet = msg.get("snippet", "")
 
-                # Extract plain text body
+                # Extract plain text body + safe lightweight attachment text (docx/xlsx/csv/txt <= 2MB)
                 body_text = snippet
+                attachment_extracts: List[str] = []
                 payload = msg.get("payload", {})
                 parts = payload.get("parts", [])
                 if parts:
                     for part in parts:
-                        if part.get("mimeType") == "text/plain" and "data" in part.get("body", {}):
-                            decoded = base64.urlsafe_b64decode(part["body"]["data"]).decode("utf-8", errors="ignore")
-                            body_text = decoded
-                            break
+                        mime = part.get("mimeType", "")
+                        filename = part.get("filename", "")
+                        p_body = part.get("body", {})
+                        if mime == "text/plain" and not filename and "data" in p_body:
+                            body_text = base64.urlsafe_b64decode(p_body["data"]).decode("utf-8", errors="ignore")
+                        elif filename and filename.lower().endswith((".txt", ".csv", ".docx", ".xlsx")):
+                            att_id = p_body.get("attachmentId")
+                            att_size = int(p_body.get("size", 0))
+                            if att_id and att_size <= 2_000_000:
+                                try:
+                                    att_obj = service.users().messages().attachments().get(
+                                        userId="me", messageId=msg_id, id=att_id
+                                    ).execute()
+                                    raw_bytes = base64.urlsafe_b64decode(att_obj.get("data", ""))
+                                    parsed_att = self._extract_attachment_text(filename, raw_bytes)
+                                    if parsed_att:
+                                        attachment_extracts.append(f"[Attachment: {filename}]\n{parsed_att}")
+                                except Exception as att_err:
+                                    logger.warning(f"Failed parsing attachment {filename}: {att_err}")
                 elif "data" in payload.get("body", {}):
                     body_text = base64.urlsafe_b64decode(payload["body"]["data"]).decode("utf-8", errors="ignore")
+
+                if attachment_extracts:
+                    body_text = f"{body_text.strip()}\n\n" + "\n\n".join(attachment_extracts)
 
                 # Parse email address from 'Sender Name <email@domain.com>'
                 clean_email = sender
@@ -318,19 +341,74 @@ class GoogleClient:
             logger.error(f"Failed to mark email {message_id} as read: {e}")
             return False
 
-    def send_email(self, to_email: str, subject: str, body: str) -> Dict[str, Any]:
+    def _extract_attachment_text(self, filename: str, raw_bytes: bytes) -> str:
+        """Safely extracts text from inbound .txt, .csv, .docx, or .xlsx email attachments."""
+        fn = filename.lower()
+        try:
+            if fn.endswith((".txt", ".csv")):
+                return raw_bytes.decode("utf-8", errors="ignore")[:3000]
+            if fn.endswith(".docx"):
+                from docx import Document as DocxDoc
+                doc = DocxDoc(io.BytesIO(raw_bytes))
+                return "\n".join([p.text for p in doc.paragraphs if p.text.strip()])[:3000]
+            if fn.endswith(".xlsx"):
+                from openpyxl import load_workbook
+                wb = load_workbook(io.BytesIO(raw_bytes), read_only=True, data_only=True)
+                ws = wb.active
+                lines = []
+                for idx, row in enumerate(ws.iter_rows(values_only=True)):
+                    if idx >= 40:
+                        break
+                    lines.append(" | ".join([str(c or "") for c in row]))
+                return "\n".join(lines)[:3000]
+        except Exception as e:
+            logger.warning(f"Attachment text parse failed ({filename}): {e}")
+        return ""
+
+    def send_email(
+        self,
+        to_email: str,
+        subject: str,
+        body: str,
+        attachments: Optional[List[Tuple[bytes, str, str]]] = None,
+    ) -> Dict[str, Any]:
         """
-        Sends an email using the authorized Gmail account.
+        Sends an email using the authorized Gmail account, optionally attaching
+        multi-format deliverables (PDF, DOCX, XLSX, ODS, PNG) up to 25 MB total.
+        attachments: list of (file_bytes, mime_type, filename)
         """
         service = self.get_gmail_service()
         if not service:
-            logger.warning(f"[MOCK FALLBACK] Gmail not connected. Mocking send to {to_email}: '{subject}'")
-            return {"status": "MOCK_SENT", "message_id": f"mock_gmail_{int(datetime.now().timestamp())}", "to": to_email}
+            logger.warning(f"[MOCK FALLBACK] Gmail not connected. Mocking send to {to_email}: '{subject}' (attachments={len(attachments or [])})")
+            return {
+                "status": "MOCK_SENT",
+                "message_id": f"mock_gmail_{int(datetime.now().timestamp())}",
+                "to": to_email,
+                "attachments_count": len(attachments or []),
+            }
 
         try:
-            message = MIMEText(body, "plain", "utf-8")
-            message["to"] = to_email
-            message["subject"] = subject
+            if attachments:
+                message = MIMEMultipart()
+                message["to"] = to_email
+                message["subject"] = subject
+                message.attach(MIMEText(body, "plain", "utf-8"))
+                total_size = 0
+                for file_bytes, mime_type, filename in attachments:
+                    if not file_bytes or total_size + len(file_bytes) > 22_000_000:
+                        continue
+                    total_size += len(file_bytes)
+                    maintype, subtype = mime_type.split("/", 1) if "/" in mime_type else ("application", "octet-stream")
+                    part = MIMEBase(maintype, subtype)
+                    part.set_payload(file_bytes)
+                    encoders.encode_base64(part)
+                    part.add_header("Content-Disposition", f'attachment; filename="{filename}"')
+                    message.attach(part)
+            else:
+                message = MIMEText(body, "plain", "utf-8")
+                message["to"] = to_email
+                message["subject"] = subject
+
             raw = base64.urlsafe_b64encode(message.as_bytes()).decode("utf-8")
 
             sent_msg = service.users().messages().send(
@@ -338,8 +416,13 @@ class GoogleClient:
                 body={"raw": raw}
             ).execute()
 
-            logger.info(f"Successfully sent live email via Gmail to {to_email} (Msg ID: {sent_msg.get('id')})")
-            return {"status": "SENT", "message_id": sent_msg.get("id"), "to": to_email}
+            logger.info(f"Successfully sent live email via Gmail to {to_email} (Msg ID: {sent_msg.get('id')}, attachments={len(attachments or [])})")
+            return {
+                "status": "SENT",
+                "message_id": sent_msg.get("id"),
+                "to": to_email,
+                "attachments_count": len(attachments or []),
+            }
 
         except HttpError as error:
             logger.error(f"Gmail API error sending email to {to_email}: {error}")

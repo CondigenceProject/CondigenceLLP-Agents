@@ -1,7 +1,8 @@
 import uuid
 from datetime import datetime, timezone
 from typing import List, Dict, Any, Optional
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
+from fastapi.responses import Response, HTMLResponse
 from pydantic import BaseModel, EmailStr
 
 from app.models.user import UserPublic
@@ -13,6 +14,8 @@ from app.models.intake import (
 from app.core.security import require_customer, get_current_user
 from app.core.db import db_manager
 from app.core.audit import audit_service
+from app.services.inbound_service import inbound_service
+from app.services.export_service import export_ticket_file, generate_interactive_prototype_html
 
 router = APIRouter(prefix="/portal", tags=["Customer Portal"])
 
@@ -101,6 +104,7 @@ async def get_customer_intake(intake_id: str, current_user: Dict[str, Any] = Dep
 @router.post("/intakes", response_model=IntakePublic, status_code=status.HTTP_201_CREATED)
 async def submit_customer_intake(
     req: IntakeCreateRequest,
+    background_tasks: BackgroundTasks,
     current_user: Dict[str, Any] = Depends(require_customer)
 ):
     """
@@ -150,6 +154,19 @@ async def submit_customer_intake(
         status="SUCCESS"
     )
 
+    # Trigger the 7-agent fleet in background to draft MVP Blueprint & Quote for review
+    background_tasks.add_task(
+        inbound_service.process_inbound_inquiry,
+        source="customer_portal",
+        sender_email=current_user["email"],
+        sender_name=intake_doc["name"],
+        company=company_name,
+        requirement=intake_doc["requirement"],
+        timeline_weeks=intake_doc["timeline_weeks"],
+        budget_indicative=req.budget_indicative,
+        auto_run_agents=True,
+    )
+
     return IntakePublic(
         id=intake_id,
         customer_id=current_user["id"],
@@ -170,31 +187,128 @@ async def submit_customer_intake(
 async def list_customer_proposals(current_user: Dict[str, Any] = Depends(require_customer)):
     """
     Returns only released and approved proposals belonging to this customer/org.
-    Redacts all internal company data: margins, internal wage costs, staffing rates, and approval tickets.
+    Redacts all internal company data: margins, internal wage costs, staffing rates, and approval internals.
     """
     db = db_manager.get_database()
     if db is None:
         return []
 
-    # Find intakes belonging to customer that have an associated project task
+    owner_filter: Dict[str, Any] = {"$or": [{"customer_id": current_user["id"]}, {"email": current_user["email"]}]}
+    if current_user.get("org_id"):
+        owner_filter["$or"].append({"org_id": current_user["org_id"]})
+
     intakes = await db.intakes.find({
-        "customer_id": current_user["id"],
-        "status": {"$in": [IntakeStatus.APPROVED.value, IntakeStatus.CONVERTED_TO_PROJECT.value]}
+        "$and": [
+            owner_filter,
+            {"status": {"$in": [IntakeStatus.APPROVED.value, IntakeStatus.CONVERTED_TO_PROJECT.value]}}
+        ]
     }).to_list(length=100)
 
-    # In a full flow, proposals are linked via intake task_id or released proposals collection
-    # Here we return customer-safe proposal artifacts
     proposals = []
     for it in intakes:
-        if it.get("task_id"):
-            proposals.append({
-                "intake_id": it["_id"],
-                "project_name": f"{it.get('company', 'Client')} Project Scope",
-                "status": "APPROVED",
-                "timeline_weeks": it.get("timeline_weeks", 3),
-                "date_released": it.get("updated_at")
-            })
+        t_id = it.get("task_id")
+        if not t_id:
+            continue
+        ticket = await db.approvals.find_one({"task_id": t_id, "status": "APPROVED"})
+        if not ticket:
+            continue
+        payload = ticket.get("payload") or {}
+        plan = payload.get("project_delivery_plan") or {}
+        mvp = payload.get("mvp_proposal") or {}
+        quo = payload.get("quotation") or {}
+        sow = payload.get("project_sow") or {}
+        sample = plan.get("live_data_sample") or {}
+
+        proposals.append({
+            "ticket_id": str(ticket.get("_id") or ticket.get("id")),
+            "intake_id": str(it["_id"]),
+            "project_name": payload.get("project_name") or plan.get("project_name") or f"{it.get('company', 'Client')} Project Scope",
+            "executive_vision": plan.get("executive_vision") or mvp.get("summary", ""),
+            "status": it.get("status", "APPROVED"),
+            "timeline_weeks": plan.get("total_sprint_weeks") or it.get("timeline_weeks", 3),
+            "grand_total": quo.get("grand_total", 0),
+            "currency": quo.get("currency", "INR"),
+            "sow_number": sow.get("sow_number", "SOW-2026"),
+            "user_journeys_count": len(plan.get("user_journeys", [])),
+            "sample_records_count": len(sample.get("sample_records", [])),
+            "client_cta": plan.get("client_cta", "Click 'Agree to Build' to launch Milestone 1."),
+            "date_released": ticket.get("resolved_at") or it.get("updated_at"),
+        })
     return proposals
+
+
+async def _verify_customer_ticket(ticket_id: str, current_user: Dict[str, Any]) -> Dict[str, Any]:
+    db = db_manager.get_database()
+    if db is None:
+        raise HTTPException(status_code=503, detail="Database service offline.")
+    ticket = await db.approvals.find_one({"_id": ticket_id, "status": "APPROVED"})
+    if not ticket:
+        raise HTTPException(status_code=404, detail="Approved proposal not found.")
+
+    owner_filter: Dict[str, Any] = {"$or": [{"customer_id": current_user["id"]}, {"email": current_user["email"]}]}
+    if current_user.get("org_id"):
+        owner_filter["$or"].append({"org_id": current_user["org_id"]})
+
+    intake = await db.intakes.find_one({"task_id": ticket.get("task_id"), **owner_filter})
+    if not intake:
+        raise HTTPException(status_code=404, detail="Approved proposal not found.")
+    return ticket
+
+
+@router.get("/proposals/{ticket_id}/export")
+async def export_customer_proposal(
+    ticket_id: str,
+    fmt: str = Query("pdf", description="pdf | docx | xlsx | csv | ods | odt | png"),
+    current_user: Dict[str, Any] = Depends(require_customer),
+):
+    ticket = await _verify_customer_ticket(ticket_id, current_user)
+    payload = dict(ticket.get("payload") or {})
+    # Strict redaction: strip internal company margin analytics before rendering customer exports
+    payload.pop("project_analytics", None)
+    try:
+        file_bytes, mime_type, filename = export_ticket_file(ticket_id, payload, fmt=fmt)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return Response(
+        content=file_bytes,
+        media_type=mime_type,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.get("/proposals/{ticket_id}/prototype", response_class=HTMLResponse)
+async def view_customer_prototype(
+    ticket_id: str,
+    current_user: Dict[str, Any] = Depends(require_customer),
+):
+    ticket = await _verify_customer_ticket(ticket_id, current_user)
+    payload = dict(ticket.get("payload") or {})
+    payload.pop("project_analytics", None)
+    return HTMLResponse(content=generate_interactive_prototype_html(ticket_id, payload))
+
+
+@router.post("/proposals/{ticket_id}/accept")
+async def accept_customer_proposal(
+    ticket_id: str,
+    current_user: Dict[str, Any] = Depends(require_customer),
+):
+    """
+    Client 'Agree to Build' endpoint: converts an approved proposal to CONVERTED_TO_PROJECT.
+    """
+    ticket = await _verify_customer_ticket(ticket_id, current_user)
+    db = db_manager.get_database()
+    await db.intakes.update_many(
+        {"task_id": ticket.get("task_id")},
+        {"$set": {"status": IntakeStatus.CONVERTED_TO_PROJECT.value, "updated_at": datetime.now(timezone.utc)}}
+    )
+    await audit_service.record_event(
+        actor=current_user["email"],
+        actor_type="CUSTOMER",
+        action="CLIENT_AGREED_TO_BUILD",
+        details={"ticket_id": ticket_id, "task_id": ticket.get("task_id")},
+        status="SUCCESS",
+    )
+    return {"status": "CONVERTED_TO_PROJECT", "message": "Kickoff confirmed! ProjectAgent Milestone 1 has been initiated."}
 
 
 @router.get("/profile", response_model=UserPublic)

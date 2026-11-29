@@ -2,8 +2,8 @@ import logging
 import uuid
 from datetime import datetime, timezone
 from typing import Dict, List, Optional
-from fastapi import APIRouter, Depends, HTTPException, status
-from fastapi.responses import Response
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import Response, HTMLResponse
 from app.models.approval import ApprovalTicket, ApprovalActionRequest, ApprovalStatus, ApprovalType
 from app.core.security import require_admin_or_owner
 from app.core.audit import audit_service
@@ -11,6 +11,8 @@ from app.integrations.communication.gmail_client import gmail_client
 from app.integrations.communication.whatsapp_client import whatsapp_client
 from app.agents.workers.finance_agent import finance_agent
 from app.services.pdf_service import generate_proposal_pdf
+from app.services.export_service import export_ticket_file, generate_interactive_prototype_html
+from app.services.snapshot_service import fetch_url_screenshot_bytes
 from app.core.policy import policy_engine
 from app.core.db import db_manager
 
@@ -96,14 +98,7 @@ async def get_approval(
     raise HTTPException(status_code=404, detail="Approval ticket not found")
 
 
-@router.get("/{ticket_id}/pdf")
-async def download_proposal_pdf(
-    ticket_id: str,
-    current_user: dict = Depends(require_admin_or_owner)
-):
-    """
-    Generates and streams an official branded Client Proposal & MVP Solution Blueprint PDF.
-    """
+async def _resolve_ticket_or_404(ticket_id: str) -> ApprovalTicket:
     ticket = _APPROVAL_TICKETS.get(ticket_id)
     if not ticket:
         db = db_manager.get_database()
@@ -113,10 +108,38 @@ async def download_proposal_pdf(
                 doc.pop("_id", None)
                 ticket = ApprovalTicket(**doc)
                 _APPROVAL_TICKETS[ticket.id] = ticket
-
     if not ticket:
         raise HTTPException(status_code=404, detail="Approval ticket not found")
+    return ticket
 
+
+@router.get("/snapshot-url")
+async def snapshot_public_url(
+    url: str = Query(..., description="Public URL to capture via external HTTP screenshot API"),
+    current_user: dict = Depends(require_admin_or_owner),
+):
+    """
+    Captures a visual PNG snapshot of a public webpage via lightweight HTTP API (0 MB Chromium RAM).
+    """
+    img_bytes = await fetch_url_screenshot_bytes(url)
+    if not img_bytes:
+        raise HTTPException(status_code=502, detail="Could not capture screenshot from external URL.")
+    return Response(
+        content=img_bytes,
+        media_type="image/png",
+        headers={"Content-Disposition": 'inline; filename="web_snapshot.png"'},
+    )
+
+
+@router.get("/{ticket_id}/pdf")
+async def download_proposal_pdf(
+    ticket_id: str,
+    current_user: dict = Depends(require_admin_or_owner)
+):
+    """
+    Generates and streams an official branded Client Proposal & MVP Solution Blueprint PDF.
+    """
+    ticket = await _resolve_ticket_or_404(ticket_id)
     pdf_bytes = generate_proposal_pdf(ticket.id, ticket.payload or {})
     return Response(
         content=pdf_bytes,
@@ -125,6 +148,41 @@ async def download_proposal_pdf(
             "Content-Disposition": f'attachment; filename="Condigence_Proposal_{ticket_id}.pdf"'
         }
     )
+
+
+@router.get("/{ticket_id}/export")
+async def export_ticket_document(
+    ticket_id: str,
+    fmt: str = Query("pdf", description="Export format: pdf | docx | xlsx | csv | ods | odt | png"),
+    current_user: dict = Depends(require_admin_or_owner),
+):
+    """
+    Universal Multi-Format Exporter (PDF, Word DOCX, Excel XLSX, CSV, ODF ODS/ODT, Visual PNG Snapshot).
+    """
+    ticket = await _resolve_ticket_or_404(ticket_id)
+    try:
+        file_bytes, mime_type, filename = export_ticket_file(ticket.id, ticket.payload or {}, fmt=fmt)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    return Response(
+        content=file_bytes,
+        media_type=mime_type,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.get("/{ticket_id}/prototype", response_class=HTMLResponse)
+async def view_interactive_prototype(
+    ticket_id: str,
+    current_user: dict = Depends(require_admin_or_owner),
+):
+    """
+    Serves a standalone, interactive HTML5 MVP Prototype page for live client demos.
+    """
+    ticket = await _resolve_ticket_or_404(ticket_id)
+    html_content = generate_interactive_prototype_html(ticket.id, ticket.payload or {})
+    return HTMLResponse(content=html_content)
 
 
 @router.post("/{ticket_id}/action", response_model=ApprovalTicket)
@@ -228,11 +286,33 @@ async def handle_approval_action(
                 f"Warm regards,\nCondigence LLP Operations & Architecture Team"
             )
 
+            # Build PDF + Visual Snapshot (+ Excel if collected data exists) to attach automatically in Gmail
+            attachments = []
+            try:
+                attachments.append(export_ticket_file(ticket.id, payload, "pdf"))
+                attachments.append(export_ticket_file(ticket.id, payload, "png"))
+                if plan.get("live_data_sample", {}).get("sample_records"):
+                    attachments.append(export_ticket_file(ticket.id, payload, "xlsx"))
+            except Exception as att_e:
+                logger.warning(f"Optional export attachment error for {ticket.id}: {att_e}")
+
             await gmail_client.send_draft_email(
                 to_email=recipient,
                 subject=f"Official Project Proposal, Scope & Quotation: {project_name} – Condigence LLP",
-                body=comprehensive_body
+                body=comprehensive_body,
+                attachments=attachments,
             )
+
+            # Sync matching intake in MongoDB Atlas so Client Portal shows released proposal immediately
+            db_sync = db_manager.get_database()
+            if db_sync is not None and ticket.task_id:
+                try:
+                    await db_sync.intakes.update_many(
+                        {"task_id": ticket.task_id},
+                        {"$set": {"status": "APPROVED", "updated_at": datetime.now(timezone.utc)}}
+                    )
+                except Exception as sync_e:
+                    logger.warning(f"Intake sync error on approval {ticket.id}: {sync_e}")
 
         # 1. Handling MVP Proposal Approval (Gate 1 -> Gate 2 Transition)
         elif ticket.approval_type == ApprovalType.MVP_PROPOSAL or ticket.approval_type == "MVP_PROPOSAL":
