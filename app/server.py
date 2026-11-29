@@ -74,9 +74,14 @@ def create_app() -> FastAPI:
             "kafka_connected": kafka_manager.is_connected
         }
 
+    # Mount built frontend assets if dist exists
+    dist_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)), "frontend", "dist")
+    index_path = os.path.join(dist_dir, "index.html")
+
     @app.get("/", tags=["Root"])
-    @app.head("/", tags=["Root"])
     async def root_index():
+        if os.path.exists(index_path):
+            return FileResponse(index_path)
         return {
             "status": "ONLINE",
             "app_name": settings.APP_NAME,
@@ -85,17 +90,20 @@ def create_app() -> FastAPI:
             "version": "1.0.0"
         }
 
-    # Mount built frontend assets if dist exists
-    dist_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)), "frontend", "dist")
+    @app.head("/", tags=["Root"])
+    async def root_head():
+        return {"status": "ONLINE"}
+
     if os.path.exists(dist_dir):
-        app.mount("/assets", StaticFiles(directory=os.path.join(dist_dir, "assets")), name="assets")
+        assets_dir = os.path.join(dist_dir, "assets")
+        if os.path.exists(assets_dir):
+            app.mount("/assets", StaticFiles(directory=assets_dir), name="assets")
 
         @app.get("/{full_path:path}", include_in_schema=False)
         async def serve_spa(full_path: str):
             # Don't intercept API or doc routes
             if full_path.startswith(("api", "docs", "openapi.json", "health", "ws")):
                 return None
-            index_path = os.path.join(dist_dir, "index.html")
             if os.path.exists(index_path):
                 return FileResponse(index_path)
             return {"message": "Portal static build not found"}

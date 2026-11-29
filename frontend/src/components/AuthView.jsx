@@ -10,10 +10,12 @@ import {
   AlertCircle,
   CheckCircle2,
   Key,
-  Sparkles
+  Sparkles,
+  Layers,
+  ArrowLeft
 } from 'lucide-react';
 
-export default function AuthView({ apiBase, onLoginSuccess }) {
+export default function AuthView({ apiBase, onLoginSuccess, onBackToHome }) {
   const [mode, setMode] = useState('login'); // 'login' | 'signup' | 'forgot' | 'verify' | 'reset'
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -260,6 +262,28 @@ export default function AuthView({ apiBase, onLoginSuccess }) {
         position: 'relative',
         zIndex: 1
       }}>
+        {onBackToHome && (
+          <button
+            type="button"
+            onClick={onBackToHome}
+            style={{
+              background: 'rgba(255, 255, 255, 0.04)',
+              border: '1px solid rgba(255, 255, 255, 0.1)',
+              color: '#94a3b8',
+              borderRadius: '8px',
+              padding: '6px 11px',
+              fontSize: '0.78rem',
+              fontWeight: 600,
+              cursor: 'pointer',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              marginBottom: '18px'
+            }}
+          >
+            <ArrowLeft size={14} /> Product Showcase &amp; Diagrams
+          </button>
+        )}
         {/* Brand Header */}
         <div style={{ textAlign: 'center', marginBottom: '28px' }}>
           <div style={{
@@ -268,12 +292,12 @@ export default function AuthView({ apiBase, onLoginSuccess }) {
             justifyContent: 'center',
             width: '54px',
             height: '54px',
-            background: 'linear-gradient(135deg, #6366f1, #3b82f6)',
+            background: 'linear-gradient(135deg, #6366f1 0%, #06b6d4 55%, #10b981 100%)',
             borderRadius: '14px',
-            boxShadow: '0 0 20px rgba(99, 102, 241, 0.4)',
+            boxShadow: '0 0 22px rgba(99, 102, 241, 0.45)',
             marginBottom: '14px'
           }}>
-            <Sparkles size={28} color="#ffffff" />
+            <Layers size={28} color="#ffffff" />
           </div>
           <h1 style={{ fontSize: '1.5rem', fontWeight: 700, color: '#f8fafc', margin: 0, letterSpacing: '-0.02em' }}>
             Condigence LLP

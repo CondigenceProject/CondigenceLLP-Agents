@@ -39,6 +39,7 @@ import AuthView from './components/AuthView';
 import CustomerPortal from './components/CustomerPortal';
 import UsersAdminView from './components/UsersAdminView';
 import ConnectorsAdminView from './components/ConnectorsAdminView';
+import LandingPage from './components/LandingPage';
 
 const QUICK_DIRECTIVES = [
   { label: '🚀 Client MVP & Quotation', prompt: 'Client: Nexus Retail (contact: rishav.condigence@gmail.com). Raw requirement: Hume ek AI WhatsApp customer support bot chahiye hamare e-commerce store ke liye, jo order tracking bata sake, Notion inventory se connect ho, aur agar customer gussa ho toh human team ko notify kare. Timeline urgent hai around 3 weeks.' },
@@ -222,6 +223,7 @@ export default function App() {
   const [domainReports, setDomainReports] = useState({});
   const [systemAlerts, setSystemAlerts] = useState([]);
   const [selectedDomainAgent, setSelectedDomainAgent] = useState(null);
+  const [showShowcase, setShowShowcase] = useState(() => !localStorage.getItem('condigence_token'));
 
   // Kinetic Simulation Loop during task execution
   useEffect(() => {
@@ -898,9 +900,25 @@ export default function App() {
     );
   };
 
+  // 0. Product Showcase Homepage (Public Landing or Client Demo Mode)
+  if (showShowcase) {
+    return (
+      <LandingPage
+        isAuthenticated={Boolean(currentUser)}
+        onLaunchPortal={() => setShowShowcase(false)}
+      />
+    );
+  }
+
   // 1. Unauthenticated Gate
   if (!currentUser) {
-    return <AuthView apiBase={API_BASE} onLoginSuccess={handleLoginSuccess} />;
+    return (
+      <AuthView
+        apiBase={API_BASE}
+        onLoginSuccess={handleLoginSuccess}
+        onBackToHome={() => setShowShowcase(true)}
+      />
+    );
   }
 
   // 2. Customer Portal Gate
@@ -930,6 +948,17 @@ export default function App() {
         </div>
 
         <nav className="nav-menu">
+          <button
+            className="nav-item"
+            onClick={() => setShowShowcase(true)}
+            style={{ borderColor: 'rgba(56, 189, 248, 0.25)', background: 'rgba(56, 189, 248, 0.06)', color: '#7dd3fc' }}
+          >
+            <div className="nav-item-content">
+              <ExternalLink size={17} />
+              <span>Showcase Homepage</span>
+            </div>
+          </button>
+
           <button
             className={`nav-item ${activeTab === 'overview' ? 'active' : ''}`}
             onClick={() => setActiveTab('overview')}
