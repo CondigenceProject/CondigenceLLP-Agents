@@ -634,33 +634,24 @@ export default function LandingPage({ onLaunchPortal, isAuthenticated }) {
                     <div className="arch-box cyan"><MessageSquare size={15} /> Meta WhatsApp Webhook</div>
                     <div className="arch-box cyan"><Cpu size={15} /> War Room / Claude MCP</div>
                   </div>
-                  <div className="arch-arrow"><ChevronRight size={22} /></div>
                   <div className="arch-column">
                     <div className="arch-col-title">2. Security &amp; State</div>
                     <div className="arch-box rose"><Lock size={15} /> EVT-03 Injection Guard</div>
                     <div className="arch-box rose"><ShieldCheck size={15} /> 1-Hr Deduplication</div>
                     <div className="arch-box emerald"><Database size={15} /> MongoDB Atlas Persist</div>
                   </div>
-                  <div className="arch-arrow"><ChevronRight size={22} /></div>
                   <div className="arch-column wide">
-                    <div className="arch-col-title">3. LangGraph 7-Agent Mesh + ORC-02</div>
+                    <div className="arch-col-title">3. 7-Agent Mesh + ORC-02</div>
                     <div className="arch-mesh-flow">
                       <span className="mesh-chip indigo">#1 AI_CEO</span>
-                      <ChevronRight size={14} />
                       <span className="mesh-chip sky">#2 Hero ProjectAgent (MVP)</span>
-                      <ChevronRight size={14} />
-                      <span className="mesh-chip purple">CommsAgent</span>
-                      <ChevronRight size={14} />
-                      <span className="mesh-chip emerald">Finance (18% GST)</span>
-                      <ChevronRight size={14} />
-                      <span className="mesh-chip cyan">Compliance (SOW)</span>
-                      <ChevronRight size={14} />
-                      <span className="mesh-chip pink">HR Roster</span>
-                      <ChevronRight size={14} />
-                      <span className="mesh-chip amber">Analytics (57%)</span>
+                      <span className="mesh-chip purple">#3 CommsAgent</span>
+                      <span className="mesh-chip emerald">#4 Finance (18% GST)</span>
+                      <span className="mesh-chip cyan">#5 Compliance (SOW)</span>
+                      <span className="mesh-chip pink">#6 HR Roster</span>
+                      <span className="mesh-chip amber">#7 Analytics (57%)</span>
                     </div>
                   </div>
-                  <div className="arch-arrow"><ChevronRight size={22} /></div>
                   <div className="arch-column">
                     <div className="arch-col-title">4. Governance &amp; Release</div>
                     <div className="arch-box amber"><ShieldCheck size={15} /> policy.yaml (L2/L3 Gate)</div>

@@ -64,8 +64,8 @@ const FLEET_AGENTS = [
   },
   {
     id: 'ProjectAgent',
-    name: 'Project Agent (#2 Core)',
-    role: 'MVP & Solution Architect',
+    name: 'Project Agent',
+    role: '#2 Core MVP Architect',
     tag: 'ARCHITECT_MVP_BLUEPRINT',
     color: '#38bdf8',
     gradient: 'linear-gradient(135deg, #0284c7, #0369a1)',
@@ -1184,37 +1184,7 @@ export default function App() {
           </div>
         )}
 
-        {/* 24/7 WATCHDOG ALERTS BANNER */}
-        {systemAlerts.length > 0 && (
-          <div style={{
-            background: 'rgba(59, 130, 246, 0.1)',
-            border: '1px solid rgba(59, 130, 246, 0.3)',
-            borderRadius: '10px',
-            padding: '12px 18px',
-            marginBottom: '20px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '12px'
-          }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <Zap size={18} color="#60a5fa" />
-              <div>
-                <strong style={{ color: '#93c5fd', fontSize: '0.88rem' }}>24/7 Watchdog Active: </strong>
-                <span style={{ color: '#cbd5e1', fontSize: '0.84rem' }}>{systemAlerts[0]?.message}</span>
-              </div>
-            </div>
-            <button
-              className="btn-secondary"
-              onClick={() => setActiveTab('approvals')}
-              style={{ fontSize: '0.78rem', padding: '5px 12px', whiteSpace: 'nowrap' }}
-            >
-              Resolve in HITL Queue
-            </button>
-          </div>
-        )}
-
-        {/* METRICS ROW */}
+        {/* METRICS ROW (Overview, Command & Approvals) */}
         <div className="metrics-grid">
           <div className="metric-card amber">
             <div className="icon-wrap"><AlertCircle size={20} /></div>
@@ -1241,8 +1211,85 @@ export default function App() {
           </div>
         </div>
 
-        {/* KINETIC AGENT COLLABORATION WAR ROOM CANVAS */}
-        {(activeTab === 'overview' || activeTab === 'command' || activeTab === 'fleet') && (
+        {/* CLEAN EXECUTIVE OVERVIEW SNAPSHOT (To-The-Point Action Panel) */}
+        {activeTab === 'overview' && (
+          <div className="glass-panel" style={{ padding: '20px 24px', marginBottom: '24px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '16px' }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 700, color: '#f8fafc', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <Cpu size={18} color="#38bdf8" />
+                  <span>Operations Pulse &amp; 7-Agent Mesh</span>
+                  <span className="type-pill" style={{ background: 'rgba(16, 185, 129, 0.15)', color: '#34d399', fontSize: '0.68rem', padding: '2px 8px' }}>
+                    ● 24/7 ACTIVE
+                  </span>
+                </h3>
+                <p style={{ margin: '3px 0 0', fontSize: '0.8rem', color: '#94a3b8' }}>
+                  #1 AI_CEO &rarr; #2 ProjectAgent (MVP Core) &rarr; Specialist Execution Fleet
+                </p>
+              </div>
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                {pendingCount > 0 && (
+                  <button
+                    className="btn-approve"
+                    onClick={() => setActiveTab('approvals')}
+                    style={{ padding: '7px 14px', fontSize: '0.8rem', flex: 'none' }}
+                  >
+                    <ShieldCheck size={15} /> Review {pendingCount} Pending Approvals
+                  </button>
+                )}
+                <button
+                  className="btn-primary"
+                  onClick={() => setSelectedDomainAgent('AI_CEO')}
+                  style={{ padding: '7px 14px', fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '6px' }}
+                >
+                  <FileText size={14} /> Agent Domain Reports
+                </button>
+              </div>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '10px' }}>
+              {FLEET_AGENTS.map((agent, idx) => {
+                const AgentIcon = agent.icon;
+                return (
+                  <button
+                    key={agent.id}
+                    type="button"
+                    onClick={() => setSelectedDomainAgent(agent.id)}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '10px',
+                      padding: '10px 12px',
+                      background: 'rgba(15, 23, 42, 0.72)',
+                      border: `1px solid ${agent.color}38`,
+                      borderRadius: '10px',
+                      cursor: 'pointer',
+                      textAlign: 'left',
+                      minWidth: 0,
+                      transition: 'border-color 0.2s, transform 0.15s'
+                    }}
+                    title={`Open ${agent.name} Domain Report`}
+                  >
+                    <div style={{ width: '32px', height: '32px', borderRadius: '8px', background: agent.gradient, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                      <AgentIcon size={16} color="#fff" />
+                    </div>
+                    <div style={{ minWidth: 0, overflow: 'hidden' }}>
+                      <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#f8fafc', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                        {idx + 1}. {agent.name}
+                      </div>
+                      <div style={{ fontSize: '0.68rem', color: agent.color, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                        {agent.role}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* KINETIC AGENT COLLABORATION WAR ROOM CANVAS (Command & Fleet Tabs) */}
+        {(activeTab === 'command' || activeTab === 'fleet') && (
           <div className="glass-panel war-room-wrap">
             <div className="war-room-header">
               <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
@@ -1251,13 +1298,13 @@ export default function App() {
                 </div>
                 <div>
                   <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 700, color: '#f8fafc', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <span>Agentic Operations War Room & Live Mesh</span>
+                    <span>Agentic Operations War Room &amp; Live Mesh</span>
                     <span className="type-pill" style={{ background: 'rgba(16, 185, 129, 0.15)', color: '#34d399', fontSize: '0.68rem', padding: '2px 8px' }}>
                       ● ACTIVE MESH
                     </span>
                   </h3>
                   <p style={{ margin: '2px 0 0', fontSize: '0.78rem', color: '#94a3b8' }}>
-                    Kinetic coordination across Tier 1 AI CEO & Tier 2 LangGraph Specialist Agents
+                    Kinetic coordination across #1 AI CEO, #2 Hero ProjectAgent &amp; Specialist Workers
                   </p>
                 </div>
               </div>
@@ -1280,56 +1327,6 @@ export default function App() {
                   <span>{selectedFleetAgent ? 'Hide Spec Panel' : 'Inspect Agent Specs'}</span>
                 </button>
               </div>
-            </div>
-
-            {/* VISUAL WORKFLOW PIPELINE PRESENTATION */}
-            <div style={{
-              background: 'rgba(15, 23, 42, 0.75)',
-              borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
-              padding: '12px 18px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '6px',
-              overflowX: 'auto'
-            }}>
-              {[
-                { step: '1. Inbound', name: 'Forms / WhatsApp / Gmail', icon: Mail, color: '#38bdf8' },
-                { step: '2. CEO (#1)', name: 'AI CEO Router', icon: Sparkles, color: '#818cf8', agentKey: 'AI_CEO' },
-                { step: '3. Core (#2)', name: 'Hero Project Agent (MVP)', icon: FolderKanban, color: '#38bdf8', agentKey: 'ProjectAgent' },
-                { step: '4. Scope', name: 'Comms Agent', icon: Mail, color: '#c084fc', agentKey: 'CommsAgent' },
-                { step: '5. Commercial', name: 'Finance Agent (18% GST)', icon: DollarSign, color: '#34d399', agentKey: 'FinanceAgent' },
-                { step: '6. Legal', name: 'Compliance Agent (SOW)', icon: Scale, color: '#22d3ee', agentKey: 'ComplianceAgent' },
-                { step: '7. Staffing', name: 'HR Agent', icon: Users, color: '#f472b6', agentKey: 'HRAgent' },
-                { step: '8. Margins', name: 'Analytics Agent (57%)', icon: TrendingUp, color: '#fbbf24', agentKey: 'AnalyticsAgent' },
-                { step: '9. Gate', name: 'HITL / CEO Sign-off', icon: ShieldCheck, color: '#f59e0b' },
-              ].map((node, idx, arr) => (
-                <React.Fragment key={idx}>
-                  <div
-                    onClick={() => node.agentKey && setSelectedDomainAgent(node.agentKey)}
-                    style={{
-                      display: 'flex',
-                      flexDirection: 'column',
-                      alignItems: 'center',
-                      padding: '8px 10px',
-                      background: 'rgba(30, 41, 59, 0.7)',
-                      border: `1px solid ${node.color}40`,
-                      borderRadius: '8px',
-                      cursor: node.agentKey ? 'pointer' : 'default',
-                      minWidth: '105px',
-                      textAlign: 'center',
-                      transition: 'all 0.2s ease'
-                    }}
-                    title={node.agentKey ? `Click to view ${node.name} Domain Report` : ''}
-                  >
-                    <span style={{ fontSize: '0.64rem', color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.5px' }}>{node.step}</span>
-                    <strong style={{ fontSize: '0.74rem', color: node.color, marginTop: '2px', whiteSpace: 'nowrap' }}>{node.name}</strong>
-                  </div>
-                  {idx < arr.length - 1 && (
-                    <ChevronRight size={13} color="#64748b" style={{ flexShrink: 0 }} />
-                  )}
-                </React.Fragment>
-              ))}
             </div>
 
             <div className="war-room-canvas">
